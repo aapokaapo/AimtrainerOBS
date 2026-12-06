@@ -30,14 +30,15 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "tesseract_cmd": None,
     },
     "killfeed": {
-        # Halo Infinite killfeed sits on the lower left of the screen.
-        "region": [0.015, 0.60, 0.33, 0.22],
+        # Halo Infinite killfeed: left side, newest line at ~61 % of the
+        # screen height, growing upwards.
+        "region": [0.02, 0.40, 0.31, 0.235],
         # Where new entries appear: "bottom" (older ones pushed up) or "top".
         "newest_at": "bottom",
-        # Text between the killer's name and the victim. "You killed X" is
-        # also accepted. Add translations if the game is not in English.
-        "kill_verbs": ["killed"],
-        "you_words": ["you"],
+        # Killfeed lines start at the region's left edge. Lines starting
+        # further right than this fraction of the region width are ignored
+        # (e.g. the "Killed <name>" notice next to the crosshair).
+        "max_line_left": 0.25,
         # Pixel brightness (0-255) above which a pixel is treated as text.
         "text_threshold": 170,
         # Minimum similarity (0-1) between OCR text and your gamertag.
@@ -45,9 +46,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Seconds an entry may be unreadable before it is treated as gone.
         "grace_seconds": 1.2,
     },
-    # Optional: OCR the HUD score digits and use them to correct the kill
-    # count when killfeed reading misses a kill. null = disabled.
-    "score": None,
+    # Your score in the HUD (bottom centre, left of the match clock). In the
+    # Aim Trainer every kill is one point, so this corrects the kill count
+    # when killfeed reading misses a kill. null = disabled.
+    "score": {"region": [0.42, 0.862, 0.049, 0.033], "text_threshold": 170},
     "detection": {
         # Optional probe that is visible whenever you are in a match (e.g. a
         # HUD element). Without it and the loading probe, the run starts on

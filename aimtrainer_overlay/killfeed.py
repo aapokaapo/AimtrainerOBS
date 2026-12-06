@@ -23,6 +23,7 @@ class OcrLine:
 
     text: str
     y: float  # vertical centre of the line in pixels (inside the region)
+    left: float = 0.0  # left edge of the line in pixels (inside the region)
 
 
 def normalize(text: str) -> str:
@@ -37,54 +38,39 @@ def similarity(a: str, b: str) -> float:
 
 
 class KillClassifier:
-    """Decides whether a killfeed line is a kill made by the player."""
+    """Decides whether a killfeed line is a kill made by the player.
 
-    def __init__(
-        self,
-        gamertag: str,
-        kill_verbs: Iterable[str] = ("killed",),
-        you_words: Iterable[str] = ("you",),
-        name_similarity: float = 0.75,
-        verb_similarity: float = 0.75,
-    ) -> None:
+    Halo Infinite killfeed lines have no verb: ``<killer> [weapon] [medal]
+    <victim>``, e.g. ``AapoKaapo 🔫 ☆ 343 BF Scrub``. A death without a
+    killer is ``☠ <victim>``. So a line is the player's kill when it *starts*
+    with the player's gamertag and something (the victim) follows it.
+    """
+
+    def __init__(self, gamertag: str, name_similarity: float = 0.75) -> None:
         # Halo gamertags may carry a "#1234" suffix; it is never in the feed.
         self.gamertag = normalize(gamertag.split("#")[0]).replace(" ", "")
-        self.kill_verbs = [normalize(v) for v in kill_verbs if v]
-        self.you_words = {normalize(w) for w in you_words if w}
         self.name_similarity = name_similarity
-        self.verb_similarity = verb_similarity
-
-    def _verb_index(self, words: list[str]) -> int | None:
-        for i, word in enumerate(words):
-            for verb in self.kill_verbs:
-                if word == verb or similarity(word, verb) >= self.verb_similarity:
-                    return i
-        return None
-
-    def killer(self, text: str) -> str | None:
-        """The killer part of a kill line, or ``None`` if it is not a kill line."""
-        words = normalize(text).split()
-        idx = self._verb_index(words)
-        if not idx:  # None, or the verb is the first word (no killer)
-            return None
-        return " ".join(words[:idx])
 
     def is_player_kill(self, text: str) -> bool:
-        killer = self.killer(text)
-        if not killer:
-            return False
-        words = killer.split()
-        # "You killed X"
-        if words[-1] in self.you_words and len(words) <= 2:
-            return True
         if not self.gamertag:
             return False
-        # OCR often adds junk in front of the name (medal icons, clan tags),
-        # so compare the gamertag against every suffix of the killer part.
-        for start in range(len(words)):
-            candidate = "".join(words[start:])
-            if similarity(candidate, self.gamertag) >= self.name_similarity:
-                return True
+        words = normalize(text).split()
+        # OCR may read the bar or an icon in front of the name as a short
+        # junk word, so the name may also start at the second word.
+        starts = [0]
+        if len(words) > 1 and len(words[0]) <= 2:
+            starts.append(1)
+        for start in starts:
+            for end in range(start + 1, len(words)):
+                candidate = "".join(words[start:end])
+                if len(candidate) > len(self.gamertag) + 3:
+                    break
+                if similarity(candidate, self.gamertag) >= self.name_similarity:
+                    victim = "".join(words[end:])
+                    # The weapon/medal icons can read as 1-2 junk letters;
+                    # a victim name is longer than that.
+                    if len(victim) >= 3:
+                        return True
         return False
 
 

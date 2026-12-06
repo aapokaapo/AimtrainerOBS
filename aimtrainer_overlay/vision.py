@@ -60,8 +60,22 @@ def ocr_lines(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> list
     for entry in lines.values():
         text = " ".join(w for _, w in sorted(entry["words"]))
         y = (min(entry["tops"]) + max(entry["bottoms"])) / 2 / scale
-        out.append(OcrLine(text=text, y=y))
+        left = min(x for x, _ in entry["words"]) / scale
+        out.append(OcrLine(text=text, y=y, left=left))
     return sorted(out, key=lambda l: l.y)
+
+
+def killfeed_lines(frame: np.ndarray, kf: dict) -> list[OcrLine]:
+    """OCR the killfeed region.
+
+    Killfeed lines all start at the left edge of the region. Lines starting
+    further right are something else, e.g. the "Killed <name>" notification
+    next to the crosshair, and are dropped.
+    """
+    area = crop(frame, kf["region"])
+    lines = ocr_lines(area, int(kf.get("text_threshold", 170)))
+    max_left = float(kf.get("max_line_left", 0.25)) * area.shape[1]
+    return [l for l in lines if l.left <= max_left]
 
 
 def ocr_text(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> str:
@@ -71,6 +85,8 @@ def ocr_text(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> str:
 
 def ocr_number(img: np.ndarray, threshold: int = 170) -> Optional[int]:
     mask = text_mask(img, threshold, 3.0)
+    # White border so digits touching the crop edge are still read.
+    mask = cv2.copyMakeBorder(mask, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
     text = pytesseract.image_to_string(
         mask, config="--psm 7 -c tessedit_char_whitelist=0123456789"
     )

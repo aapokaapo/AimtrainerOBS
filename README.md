@@ -5,7 +5,7 @@ Live-overlay OBS:ään **AapoKaapo Aim Trainer** -custom gamelle (Halo Infinite)
 Overlay lukee pelikuvaa ruudulta ja tekee seuraavat asiat:
 
 - **tunnistaa matsin alun**, kun latausruutu (vinkkiteksti vasemmassa alakulmassa) katoaa
-- **laskee pelaajan tapot killfeedistä** tekstintunnistuksella (OCR)
+- **laskee pelaajan tapot killfeedistä** tekstintunnistuksella (OCR) ja tarkistaa määrän HUDin pistemäärästä
 - **tunnistaa matsin lopun** post-game-ruudusta (*OPERATION … / CHALLENGES*). Aika päättyy samaan kohtaan kuin pelin oma matsiaika.
 - näyttää kuluneen ajan, tapot, tapot/min ja **ennusteen loppuajasta** nykyisellä tahdilla
 - näyttää **yhdessä palkissa** nykyisen runin edistymisen sekä sen, missä **PB** ja **Current #1** olivat samalla ajanhetkellä. PB ja #1 haetaan [leaderboard-sivun](https://aimtrainer.aapokaapostats.site) API:sta.
@@ -60,7 +60,7 @@ Ohjelma ottaa kuvakaappauksen 5 sekunnin päästä, joten vaihda sillä välin p
 | Alue | Pakollinen | Mihin sitä käytetään |
 |---|---|---|
 | `killfeed` | kyllä | Tapporivien lukeminen. Ohjelma tulostaa heti, mitä OCR luki ja mitkä rivit se tulkitsi omiksi tapoiksi (`KILL`). |
-| `score` | ei | HUDin oma pistemäärä. Korjaa tappomäärää, jos killfeedistä jää rivi lukematta. |
+| `score` | ei (oletus valmiina) | HUDin oma pistemäärä alhaalla keskellä kellon vasemmalla puolella. Korjaa tappomäärää, jos killfeedistä jää rivi lukematta. |
 | `in_game` | ei | HUD-elementti, joka näkyy vain matsin aikana (tallennetaan kuvana). |
 | `end` | ei | Post-game-ruudun teksti, jos oletusalue ei osu. |
 
@@ -74,8 +74,9 @@ python -m aimtrainer_overlay test ruutu.png
 
 ### Tunnistuksen asetukset (`config.json`)
 
-- `killfeed.kill_verbs`: tappoa tarkoittavat sanat (oletus `killed`). Jos peli on suomeksi, lisää käännös.
 - `killfeed.newest_at`: `bottom`, jos uusin rivi ilmestyy alimmaksi (oletus), muuten `top`.
+- `killfeed.max_line_left`: rivit, jotka alkavat tätä kauempana alueen vasemmasta reunasta (osuus leveydestä), ohitetaan. Näin tähtäimen viereinen "Killed …"-ilmoitus ei sekoita killfeediä.
+- `score`: HUDin pistealue. `null` poistaa sen käytöstä.
 - `killfeed.text_threshold`: kirkkausraja tekstille (0–255). Laske arvoa, jos OCR ei löydä tekstiä.
 - `detection.loading`: latausruudun vinkkitekstin alue. Run alkaa, kun teksti katoaa.
 - `detection.end`: post-game-ruudun alue ja avainsanat (`challenges`, `operation`).
@@ -85,14 +86,25 @@ python -m aimtrainer_overlay test ruutu.png
 ## Miten tappojen laskenta toimii
 
 Killfeedin rivit näkyvät ruudulla useita sekunteja, joten sama rivi luetaan monessa peräkkäisessä ruudussa.
+Halo Infinite -killfeedin rivi on muotoa `AapoKaapo [ase] [mitali] 343 BF Scrub`, eli siinä ei ole
+"killed"-sanaa. Kuolema ilman tappajaa on muotoa `☠ 343 BF Scrub`. Rivi lasketaan omaksi tapoksi, kun se
+**alkaa omalla gamertagillasi** (pienet OCR-virheet sallitaan) ja sen perässä on uhrin nimi.
+
+Rivit näkyvät ruudulla useita sekunteja, joten sama rivi luetaan monessa peräkkäisessä ruudussa.
 `KillfeedTracker` pitää kirjaa jo nähdyistä riveistä ja kohdistaa jokaisen uuden ruudun niihin
-(tekstin samankaltaisuus + rivien siirtymä). Näin se laskee vain uudet rivit, joissa tappaja on oma gamertagisi
-tai joissa lukee "You killed". Jos OCR ei saa yhdestä ruudusta mitään irti (esim. räjähdys tekstin takana),
-rivejä ei lasketa uudelleen.
+(tekstin samankaltaisuus + rivien siirtymä), joten vain uudet rivit lasketaan. Jos OCR ei saa yhdestä
+ruudusta mitään irti (esim. räjähdys tekstin takana), rivejä ei lasketa uudelleen.
+
+Aim Trainerissa jokainen tappo on yksi piste, joten HUDin pistemäärä (alhaalla keskellä) toimii
+tarkistuksena. Pistelukema hyväksytään, kun se toistuu muutamassa ruudussa peräkkäin, ei pienene eikä
+hyppää epäuskottavasti.
 
 Rajoitus: jos kaikki killfeedin rivit ovat täsmälleen samat (sama uhrin nimi) ja vanhin rivi katoaa samassa
 ruudussa kuin uusi ilmestyy, tämä yksi tappo voi jäädä laskematta. `score`-alue tai post-game-ruudun
 korjaus (`end_missing_kills_tolerance`) paikkaa tällaiset tilanteet.
+
+Kirkas tausta killfeedin takana (esim. taivas) voi heikentää tunnistusta. Tarkista ohjauspaneelista,
+mitä OCR lukee, ja säädä tarvittaessa `text_threshold`-arvoa.
 
 ## Leaderboard-API
 

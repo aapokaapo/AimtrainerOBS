@@ -45,7 +45,7 @@ def main() -> None:
         _test_image(cfg, Path(args.config), args.image)
     else:
         if not cfg.get("gamertag"):
-            print("Warning: 'gamertag' is not set in the config; only 'You killed …' lines will count.")
+            print("Warning: 'gamertag' is not set in config.json; killfeed kills cannot be recognised.")
         from .app import serve
 
         serve(cfg, debug=args.debug, watch=not getattr(args, "no_watch", False))
@@ -61,13 +61,12 @@ def _test_image(cfg: dict, config_path: Path, image: str) -> None:
     if frame is None:
         raise SystemExit(f"Could not read {image}")
     kf = cfg["killfeed"]
-    clf = KillClassifier(cfg.get("gamertag", ""), kf["kill_verbs"], kf["you_words"],
-                         kf["name_similarity"])
+    clf = KillClassifier(cfg.get("gamertag", ""), kf["name_similarity"])
     print("Killfeed:")
-    for line in vision.ocr_lines(vision.crop(frame, kf["region"]), kf["text_threshold"]):
+    for line in vision.killfeed_lines(frame, kf):
         print(f"  {'KILL' if clf.is_player_kill(line.text) else '    '} y={line.y:6.1f}  {line.text}")
     base = config_path.resolve().parent
-    for name in ("in_game", "start", "end"):
+    for name in ("loading", "in_game", "start", "end"):
         probe = vision.Probe.from_config(cfg["detection"].get(name), base)
         if probe is not None:
             print(f"{name}: {probe.check(frame)}")

@@ -40,6 +40,35 @@ class StableValue:
         return value if self._count >= self.needed else None
 
 
+class ScoreFilter:
+    """Accepts HUD score readings that make sense for one run.
+
+    A reading must repeat a few frames in a row, may not go down and may
+    not jump by more than ``max_jump`` (a misread "34" as "3" or "341" is
+    rejected).
+    """
+
+    def __init__(self, needed: int = 3, max_jump: int = 10) -> None:
+        self.stable = StableValue(needed)
+        self.max_jump = max_jump
+        self.last: Optional[int] = None
+
+    def reset(self) -> None:
+        self.stable = StableValue(self.stable.needed)
+        self.last = None
+
+    def feed(self, value: Optional[int], target: int) -> Optional[int]:
+        value = self.stable.feed(value)
+        if value is None or not 0 <= value <= target:
+            return None
+        if self.last is not None and not self.last <= value <= self.last + self.max_jump:
+            return None
+        if self.last is None and value > self.max_jump:
+            return None  # a run starts from zero
+        self.last = value
+        return value
+
+
 class Overlay:
     """Shared state between the screen watcher and the web server."""
 
@@ -108,12 +137,7 @@ class ScreenWatcher(threading.Thread):
 
         kf = cfg["killfeed"]
         tracker = KillfeedTracker(
-            KillClassifier(
-                cfg.get("gamertag", ""),
-                kill_verbs=kf["kill_verbs"],
-                you_words=kf["you_words"],
-                name_similarity=float(kf["name_similarity"]),
-            ),
+            KillClassifier(cfg.get("gamertag", ""), float(kf["name_similarity"])),
             newest_at=kf["newest_at"],
             grace_seconds=float(kf["grace_seconds"]),
         )
@@ -130,7 +154,8 @@ class ScreenWatcher(threading.Thread):
             return
 
         score_cfg = cfg.get("score")
-        score_reader = StableValue(3)
+        score_filter = ScoreFilter()
+        run_started_at = None
         frame_time = 1.0 / max(1.0, float(cap["fps"]))
         slow_every = 3  # probes that need not run on every frame
         frame_no = 0
@@ -140,9 +165,12 @@ class ScreenWatcher(threading.Thread):
             try:
                 frame = grabber.grab()
                 now = time.monotonic()
-                lines = vision.ocr_lines(vision.crop(frame, kf["region"]), int(kf["text_threshold"]))
+                lines = vision.killfeed_lines(frame, kf)
                 with self.overlay.lock:
                     running = self.overlay.run.state == "running"
+                    if self.overlay.run.started_at != run_started_at:
+                        run_started_at = self.overlay.run.started_at
+                        score_filter.reset()
                 # The tracker only reports entries it has not seen before, so
                 # kills still on screen from an earlier match are not recounted.
                 new_kills = tracker.update(lines, now)
@@ -161,9 +189,7 @@ class ScreenWatcher(threading.Thread):
                         vision.crop(frame, score_cfg["region"]),
                         int(score_cfg.get("text_threshold", 170)),
                     )
-                    stable = score_reader.feed(value)
-                    if stable is not None and 0 <= stable <= self.overlay.run.target_kills:
-                        signals.score = stable
+                    signals.score = score_filter.feed(value, self.overlay.run.target_kills)
 
                 with self.overlay.lock:
                     self.overlay.machine.update(signals, now)

@@ -14,23 +14,26 @@
   },
   "killfeed": {
     "region": [
-      0.015,
-      0.6,
-      0.33,
-      0.22
+      0.02,
+      0.4,
+      0.31,
+      0.235
     ],
     "newest_at": "bottom",
-    "kill_verbs": [
-      "killed"
-    ],
-    "you_words": [
-      "you"
-    ],
+    "max_line_left": 0.25,
     "text_threshold": 170,
     "name_similarity": 0.75,
     "grace_seconds": 1.2
   },
-  "score": null,
+  "score": {
+    "region": [
+      0.42,
+      0.862,
+      0.049,
+      0.033
+    ],
+    "text_threshold": 170
+  },
   "detection": {
     "in_game": null,
     "loading": {

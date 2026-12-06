@@ -73,9 +73,8 @@ def calibrate(cfg: dict[str, Any], config_path: Path, image: Optional[str],
             continue
         if step == "killfeed":
             cfg["killfeed"]["region"] = region
-            lines = vision.ocr_lines(vision.crop(frame, region), cfg["killfeed"]["text_threshold"])
-            clf = KillClassifier(cfg.get("gamertag", ""), cfg["killfeed"]["kill_verbs"],
-                                 cfg["killfeed"]["you_words"], cfg["killfeed"]["name_similarity"])
+            lines = vision.killfeed_lines(frame, cfg["killfeed"])
+            clf = KillClassifier(cfg.get("gamertag", ""), cfg["killfeed"]["name_similarity"])
             print("  OCR read:")
             for line in lines:
                 mark = "KILL" if clf.is_player_kill(line.text) else "    "

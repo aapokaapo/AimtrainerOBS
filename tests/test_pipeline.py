@@ -15,20 +15,69 @@ from aimtrainer_overlay.run import FINISHED, GameStateMachine, Run, Signals
 
 pytestmark = pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
 
-REGION = [0.015, 0.60, 0.33, 0.22]
+from aimtrainer_overlay.config import DEFAULT_CONFIG
+
+KF = DEFAULT_CONFIG["killfeed"]
+REGION = KF["region"]
 LIFETIME = 4.0  # seconds a feed entry stays on screen
 MAX_LINES = 5
+FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
-def render(entries, rng):
-    """A noisy dark 'game' frame with the killfeed drawn bottom-anchored."""
-    frame = rng.integers(20, 90, size=(1080, 1920, 3), dtype=np.uint8)
-    x0 = int(REGION[0] * 1920) + 10
-    bottom = int((REGION[1] + REGION[3]) * 1080) - 15
-    for i, text in enumerate(entries):  # entries[0] = newest
-        y = bottom - i * 34
-        cv2.putText(frame, text, (x0, y), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (245, 245, 245), 2, cv2.LINE_AA)
+def _feed_line(frame, x, y, killer, victim, s):
+    """'| killer [weapon] [medal] victim' like the Halo Infinite killfeed."""
+    h = int(26 * s)
+    end = x + int(530 * s)
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (x, y - h + 4), (end, y + 6), (90, 60, 30), -1)
+    cv2.addWeighted(overlay, 0.6, frame, 0.4, 0, frame)
+    cv2.line(frame, (x + 2, y - h + 8), (x + 2, y + 4), (240, 240, 240), 2)
+    cv2.putText(frame, killer, (x + int(12 * s), y), FONT, 0.75 * s, (245, 245, 245), 2, cv2.LINE_AA)
+    wx = x + int(185 * s)
+    cv2.rectangle(frame, (wx, y - int(14 * s)), (wx + int(55 * s), y - int(6 * s)), (235, 235, 235), -1)
+    cv2.circle(frame, (wx + int(95 * s), y - int(8 * s)), int(10 * s), (235, 235, 235), 2)
+    cv2.putText(frame, victim, (wx + int(125 * s), y), FONT, 0.75 * s, (60, 205, 245), 2, cv2.LINE_AA)
+
+
+def render(entries, rng, score=None, notice=None, size=(1920, 1080)):
+    """A noisy 'game' frame with the killfeed drawn bottom-anchored.
+
+    entries[0] is the newest feed line; each entry is (killer, victim).
+    """
+    w, h = size
+    s = h / 1080
+    frame = rng.integers(30, 110, size=(h, w, 3), dtype=np.uint8)
+    x0 = int(0.03 * w)
+    newest_y = int(0.615 * h)
+    for i, (killer, victim) in enumerate(entries):
+        _feed_line(frame, x0, newest_y - i * int(28 * s), killer, victim, s)
+    if notice:
+        cv2.putText(frame, f"Killed {notice}", (int(0.237 * w), int(0.512 * h)), FONT, 0.8 * s,
+                    (245, 235, 215), 2, cv2.LINE_AA)
+    if score is not None:
+        x1, y1 = int(0.405 * w), int(0.864 * h)
+        cv2.rectangle(frame, (x1, y1), (int(0.47 * w), int(0.892 * h)), (190, 110, 40), -1)
+        text = str(score)
+        (tw, _), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_DUPLEX, 0.95 * s, 2)
+        cv2.putText(frame, text, (int(0.4685 * w) - tw, int(0.888 * h)), cv2.FONT_HERSHEY_DUPLEX,
+                    0.95 * s, (250, 250, 250), 2, cv2.LINE_AA)
+        cv2.putText(frame, "4:04", (int(0.483 * w), int(0.888 * h)), cv2.FONT_HERSHEY_DUPLEX,
+                    0.95 * s, (250, 250, 250), 2, cv2.LINE_AA)
     return frame
+
+
+def test_killfeed_frame_ocr():
+    rng = np.random.default_rng(7)
+    clf = KillClassifier("AapoKaapo")
+    for size in ((1920, 1080), (2560, 1440)):
+        frame = render([("AapoKaapo", "343 KaleDucky"), ("Marine", "343 BF Scrub")], rng,
+                       score=35, notice="343 KaleDucky", size=size)
+        lines = vision.killfeed_lines(frame, KF)
+        texts = [l.text for l in lines]
+        assert len(lines) == 2, texts                      # "Killed ..." notice dropped
+        assert [clf.is_player_kill(t) for t in texts] == [False, True], texts
+        score = vision.ocr_number(vision.crop(frame, DEFAULT_CONFIG["score"]["region"]))
+        assert score == 35
 
 
 def test_simulated_match_counts_kills():
@@ -40,10 +89,10 @@ def test_simulated_match_counts_kills():
     t = 1.0
     mine = 0
     while mine < target:
-        events.append((t, f"AapoKaapo killed {victims[mine % len(victims)]}", True))
+        events.append((t, ("AapoKaapo", f"343 {victims[mine % len(victims)]}"), True))
         mine += 1
         if mine % 4 == 0:
-            events.append((t + 0.5, "Marine killed Grunt", False))
+            events.append((t + 0.5, ("Marine", "343 Grunt"), False))
         t += 1.1
 
     tracker = KillfeedTracker(KillClassifier("AapoKaapo"), newest_at="bottom")
@@ -55,7 +104,7 @@ def test_simulated_match_counts_kills():
         visible = [text for (et, text, _) in events if et <= now < et + LIFETIME]
         visible = list(reversed(visible))[:MAX_LINES]  # newest first
         frame = render(visible, rng)
-        lines = vision.ocr_lines(vision.crop(frame, REGION))
+        lines = vision.killfeed_lines(frame, KF)
         kills = tracker.update(lines, now)
         machine.update(Signals(new_kills=len(kills)), now)
         now += 1 / fps
@@ -111,7 +160,7 @@ def test_loading_screen_detected():
         assert probe.check(_loading_frame(w, h)), (w, h)
     # A gameplay-like frame with the killfeed (above the tip area) must not trigger it.
     game = np.random.default_rng(3).integers(20, 90, size=(1080, 1920, 3), dtype=np.uint8)
-    cv2.putText(game, "AapoKaapo killed Marine", (40, 860), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (245, 245, 245), 2)
+    game = render([("AapoKaapo", "343 Marine")] * 5, np.random.default_rng(3), score=40)
     assert not probe.check(game)
 
 
@@ -143,11 +192,11 @@ def test_full_match_loading_to_post_game():
         if t < 2.0:
             frame = _loading_frame(seed=int(t * 10))
         elif t < 10.0:
-            visible = [f"AapoKaapo killed Bot{i}" for i, kt in enumerate(kills_at) if kt <= t < kt + 4]
+            visible = [("AapoKaapo", f"343 Bot{i}") for i, kt in enumerate(kills_at) if kt <= t < kt + 4]
             frame = render(list(reversed(visible)), rng)
         else:
             frame = post_game()
-        lines = vision.ocr_lines(vision.crop(frame, REGION))
+        lines = vision.killfeed_lines(frame, KF)
         s = Signals(new_kills=len(tracker.update(lines, t)),
                     loading=loading.check(frame), end=end.check(frame))
         overlay.machine.update(s, t)

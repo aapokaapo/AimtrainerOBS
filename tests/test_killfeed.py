@@ -4,19 +4,30 @@ PITCH = 30.0
 
 
 def clf():
-    return KillClassifier("AapoKaapo", kill_verbs=["killed"], you_words=["you"])
+    return KillClassifier("AapoKaapo")
 
 
-def test_classifier():
+def test_classifier_halo_infinite_format():
     c = clf()
-    assert c.is_player_kill("AapoKaapo killed Marine")
-    assert c.is_player_kill("AapoKaap0 kiled Marine")        # OCR typos
-    assert c.is_player_kill("@ [CLAN] AapoKaapo killed Bot")  # junk in front
-    assert c.is_player_kill("You killed Marine")
-    assert not c.is_player_kill("Marine killed AapoKaapo")
-    assert not c.is_player_kill("SomeoneElse killed Marine")
-    assert not c.is_player_kill("AapoKaapo")
+    # "<killer> [weapon icon] [medal icon] <victim>": icons read as junk.
+    assert c.is_player_kill("AapoKaapo 343 BF Scrub")
+    assert c.is_player_kill("| AapoKaapo ==- @ 343 BF Scrub")
+    assert c.is_player_kill("AapoKaapo e* 343 KaleDucky")
+    assert c.is_player_kill("ApoKaapo 343 KaleDucky")          # OCR typo
+    # Not the player's kills:
+    assert not c.is_player_kill("8 343 BF Scrub")              # skull = death
+    assert not c.is_player_kill("343 BF Scrub ~- AapoKaapo")   # player was killed
+    assert not c.is_player_kill("SomeoneElse =- 343 BF Scrub")
+    assert not c.is_player_kill("Killed 343 BF Scrub")         # crosshair notice
+    assert not c.is_player_kill("AapoKaapo")                   # no victim
+    assert not c.is_player_kill("AapoKaapo e")                 # only icon junk
     assert not c.is_player_kill("")
+
+
+def test_classifier_gamertag_with_spaces():
+    c = KillClassifier("343 BF Scrub")
+    assert c.is_player_kill("343 BF Scrub =- AapoKaapo")
+    assert not c.is_player_kill("AapoKaapo =- 343 BF Scrub")
 
 
 def feed(entries):
