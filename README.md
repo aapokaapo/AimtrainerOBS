@@ -132,6 +132,17 @@ sudo apt install tesseract-ocr
 Tarkista asennus komennolla `tesseract --version`. Asenna Python-riippuvuudet kuten yllä
 (`source .venv/bin/activate`).
 
+onnxruntimesta (PaddleOCR) on paketit Python 3.11–3.14:lle. Jos järjestelmäsi Python on uudempi
+(esim. Fedoran 3.15), tee virtuaaliympäristö Python 3.14:llä:
+
+```bash
+sudo dnf install python3.14
+```
+
+```bash
+python3.14 -m venv .venv
+```
+
 ### Wayland (PipeWire): kuva OBS:ltä
 
 Waylandissa tavallinen ohjelma ei voi lukea ruutua. OBS kaappaa pelin jo PipeWiren kautta, joten
@@ -182,16 +193,9 @@ pip install "onnxruntime-gpu[cuda,cudnn]"
 3. Ohjauspaneelissa *Settings → PaddleOCR runs on* on `auto` tai `GPU`. Oikeassa yläkulmassa pitää
    lukea `paddle (gpu)`.
 
-Jos pip ei löydä onnxruntimea, Python-versiosi on luultavasti liian uusi: onnxruntimesta ei
-välttämättä ole vielä paketteja Python 3.15:lle. Tee silloin virtuaaliympäristö Python 3.12:lla:
-
-```bash
-sudo dnf install python3.12
-```
-
-```bash
-python3.12 -m venv .venv
-```
+Jos pip ilmoittaa *No matching distribution found for onnxruntime*, Python-versiosi on liian uusi.
+onnxruntimesta on paketit Python 3.11–3.14:lle. Tee silloin virtuaaliympäristö Python 3.14:llä
+(ks. *Asennus ilman Dockeria (Linux)*).
 
 ## Käynnistys
 
