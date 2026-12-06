@@ -92,6 +92,7 @@ class Overlay:
             result_hold=float(det["result_hold_seconds"]),
             end_missing_tolerance=int(det.get("end_missing_kills_tolerance", 3)),
             start_delay=float(det.get("start_delay_seconds", 0.0)),
+            loading_abort_seconds=float(det.get("loading_abort_seconds", 10)),
             end_fallback_seconds=float(det.get("end_fallback_seconds", 15)),
         )
         self.pb: Optional[Reference] = None

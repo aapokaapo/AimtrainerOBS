@@ -52,8 +52,11 @@
         0.76,
         0.12
       ],
-      "min_words": 5
+      "min_words": 5,
+      "min_lines": 2,
+      "max_line_left": 0.1
     },
+    "loading_abort_seconds": 10,
     "start_delay_seconds": 0.0,
     "start": null,
     "end": {
@@ -68,6 +71,7 @@
         "challenges",
         "operation"
       ],
+      "match": "all",
       "threshold": 0.8
     },
     "end_missing_kills_tolerance": 3,

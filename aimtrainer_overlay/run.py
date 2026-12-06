@@ -50,6 +50,9 @@ class Run:
     ended_at: Optional[float] = None
     kill_times: list[float] = field(default_factory=list)
     kill_offset: int = 0  # manual / score-based corrections
+    # Once the HUD score has been read the kills come from it alone: it is
+    # exact, the killfeed reading is not.
+    score_locked: bool = False
     # True: the run ends on the target kill. False: the clock keeps running
     # until the post-game screen is seen, like the game's own match timer.
     auto_finish: bool = True
@@ -62,6 +65,7 @@ class Run:
         self.ended_at = None
         self.kill_times = []
         self.kill_offset = 0
+        self.score_locked = False
 
     def finish(self, at: float, missing_tolerance: int = 0) -> None:
         """End the run at time *at*.
@@ -94,6 +98,7 @@ class Run:
         self.ended_at = None
         self.kill_times = []
         self.kill_offset = 0
+        self.score_locked = False
 
     def add_kill(self, now: float) -> None:
         if self.state == RUNNING and self.kills < self.target_kills:
@@ -217,6 +222,7 @@ class GameStateMachine:
     # Finish this long after the target kill if the post-game screen is
     # never recognised.
     end_fallback_seconds: float = 15.0
+    loading_abort_seconds: float = 10.0
     _loading_since: Optional[float] = None
     _loading_seen: bool = False
     _loading_gone_since: Optional[float] = None
@@ -274,11 +280,17 @@ class GameStateMachine:
                     self._loading_seen = False
                     self._loading_gone_since = None
 
-        if self._loading_seen and run.state == RUNNING:
-            # A new match is loading although the previous one never ended.
-            run.abort(run.kill_times[-1] if run.kill_times else now)
-            self._log("abort (new match loading)")
-            self._ended_at = now
+        if run.state == RUNNING:
+            if (self._loading_since is not None
+                    and now - self._loading_since >= self.loading_abort_seconds):
+                # A new match is loading although this one never ended.
+                run.abort(run.kill_times[-1] if run.kill_times else now)
+                self._log("abort (new match loading)")
+                self._ended_at = now
+            elif loading_ended_at is not None:
+                # A short text screen during the run (death / respawn):
+                # not a loading screen, ignore it.
+                self._log("ignored short loading-like screen during run")
         if self._loading_seen and run.state in (FINISHED, ABORTED):
             run.reset()
             self._armed = True
@@ -309,10 +321,14 @@ class GameStateMachine:
                 self._log("start (first kill)")
 
         if run.state == RUNNING:
-            for _ in range(s.new_kills):
-                run.add_kill(now)
-            if s.score is not None and run.state == RUNNING:
+            if s.score is not None:
+                if not run.score_locked:
+                    self._log("counting kills from the HUD score")
+                run.score_locked = True
                 run.set_kills(s.score, now)
+            elif not run.score_locked:
+                for _ in range(s.new_kills):
+                    run.add_kill(now)
 
             if run.state == RUNNING:
                 reached = run.target_reached_at

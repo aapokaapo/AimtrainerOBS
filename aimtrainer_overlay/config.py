@@ -77,7 +77,14 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "type": "text_amount",
             "region": [0.12, 0.82, 0.76, 0.12],
             "min_words": 5,
+            # Title + sentence, both starting at the region's left edge.
+            "min_lines": 2,
+            "max_line_left": 0.1,
         },
+        # A loading screen during a run (you quit and queued again) aborts
+        # the run only after this long, so short screens such as the death /
+        # respawn screen never do.
+        "loading_abort_seconds": 10,
         # Seconds to add to the start (if the match starts a bit after the
         # loading screen disappears).
         "start_delay_seconds": 0.0,
@@ -89,6 +96,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "type": "text",
             "region": [0.30, 0.17, 0.40, 0.30],
             "keywords": ["challenges", "operation"],
+            # Both words must be read.
+            "match": "all",
             "threshold": 0.8,
         },
         # The post-game screen appears a few seconds after the final kill. If

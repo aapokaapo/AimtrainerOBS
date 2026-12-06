@@ -82,7 +82,8 @@ def ocr_lines(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> list
         text = " ".join(w for _, w in sorted(entry["words"]))
         y = (min(entry["tops"]) + max(entry["bottoms"])) / 2 / scale
         left = min(x for x, _ in entry["words"]) / scale
-        out.append(OcrLine(text=text, y=y, left=left))
+        height = (max(entry["bottoms"]) - min(entry["tops"])) / scale
+        out.append(OcrLine(text=text, y=y, left=left, height=height))
     return sorted(out, key=lambda l: l.y)
 
 
@@ -128,10 +129,13 @@ class Probe:
         kind = cfg.get("type", "text")
         if kind == "text":
             return TextProbe(cfg["region"], cfg.get("keywords", []),
-                             cfg.get("threshold", 0.8), cfg.get("text_threshold", 170))
+                             cfg.get("threshold", 0.8), cfg.get("text_threshold", 170),
+                             match=cfg.get("match", "any"))
         if kind == "text_amount":
             return TextAmountProbe(cfg["region"], cfg.get("min_words", 5),
-                                   cfg.get("min_word_length", 3), cfg.get("text_threshold", 170))
+                                   cfg.get("min_word_length", 3), cfg.get("text_threshold", 170),
+                                   min_lines=cfg.get("min_lines", 2),
+                                   max_line_left=cfg.get("max_line_left", 0.1))
         if kind == "template":
             path = Path(cfg["template"])
             if not path.is_absolute():
@@ -141,30 +145,37 @@ class Probe:
 
 
 class TextProbe(Probe):
-    """Fires when any keyword is read in the region."""
+    """Fires when the keywords are read in the region.
+
+    ``match="any"``: one keyword is enough; ``"all"``: every keyword must be
+    there (much harder to trigger by accident).
+    """
 
     def __init__(self, region: Region, keywords: Sequence[str], threshold: float = 0.8,
-                 text_threshold: int = 170) -> None:
+                 text_threshold: int = 170, match: str = "any") -> None:
         self.region = region
         self.keywords = [normalize(k) for k in keywords if k]
         self.threshold = threshold
         self.text_threshold = text_threshold
+        self.match_all = match == "all"
+
+    def _has(self, squashed: str, kw: str) -> bool:
+        kw_sq = kw.replace(" ", "")
+        if kw_sq in squashed:
+            return True
+        # Fuzzy: slide a window of the keyword's length over the text.
+        n = len(kw_sq)
+        for i in range(0, max(1, len(squashed) - n + 1)):
+            if similarity(squashed[i:i + n], kw_sq) >= self.threshold:
+                return True
+        return False
 
     def matches(self, text: str) -> bool:
-        norm = normalize(text)
-        if not norm:
+        squashed = normalize(text).replace(" ", "")
+        if not squashed or not self.keywords:
             return False
-        squashed = norm.replace(" ", "")
-        for kw in self.keywords:
-            kw_sq = kw.replace(" ", "")
-            if kw_sq in squashed:
-                return True
-            # Fuzzy: slide a window of the keyword's length over the text.
-            n = len(kw_sq)
-            for i in range(0, max(1, len(squashed) - n + 1)):
-                if similarity(squashed[i:i + n], kw_sq) >= self.threshold:
-                    return True
-        return False
+        found = (self._has(squashed, kw) for kw in self.keywords)
+        return all(found) if self.match_all else any(found)
 
     def check(self, frame: np.ndarray) -> bool:
         return self.matches(ocr_text(crop(frame, self.region), self.text_threshold))
@@ -179,19 +190,29 @@ class TextAmountProbe(Probe):
     """
 
     def __init__(self, region: Region, min_words: int = 5, min_word_length: int = 3,
-                 text_threshold: int = 170) -> None:
+                 text_threshold: int = 170, min_lines: int = 2,
+                 max_line_left: float = 0.1) -> None:
         self.region = region
         self.min_words = min_words
         self.min_word_length = min_word_length
         self.text_threshold = text_threshold
+        self.min_lines = min_lines
+        self.max_line_left = max_line_left
 
     def count_words(self, text: str) -> int:
         words = re.findall(r"[A-Za-zÅÄÖåäö]+", text)
         return sum(1 for w in words if len(w) >= self.min_word_length)
 
     def check(self, frame: np.ndarray) -> bool:
-        text = ocr_text(crop(frame, self.region), self.text_threshold)
-        return self.count_words(text) >= self.min_words
+        # The loading tip is a title and a sentence, both left-aligned at the
+        # same x. Centred text (death / respawn messages) does not count.
+        area = crop(frame, self.region)
+        max_left = self.max_line_left * area.shape[1]
+        lines = [l for l in ocr_lines(area, self.text_threshold)
+                 if l.left <= max_left and self.count_words(l.text) > 0]
+        if len(lines) < self.min_lines:
+            return False
+        return sum(self.count_words(l.text) for l in lines) >= self.min_words
 
 
 class TemplateProbe(Probe):

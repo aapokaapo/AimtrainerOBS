@@ -128,32 +128,45 @@ python -m aimtrainer_overlay test ruutu.png
 - `score`: HUDin pistealue. `null` poistaa sen käytöstä.
 - `killfeed.text_threshold`: kirkkausraja tekstille (0–255). Laske arvoa, jos OCR ei löydä tekstiä.
 - `detection.loading`: latausruudun vinkkitekstin alue. Run alkaa, kun teksti katoaa.
+- `detection.loading_abort_seconds`: kuinka kauan latausruudun pitää näkyä kesken runin, ennen kuin run keskeytetään.
 - `detection.end`: post-game-ruudun alue ja avainsanat (`challenges`, `operation`).
 - `detection.start_delay_seconds`: korjaa aloitusaikaa, jos matsi alkaa hieman latausruudun jälkeen.
 - `detection.end_fallback_seconds`: jos post-game-ruutua ei tunnisteta, run päättyy 100. tappoon tämän ajan kuluttua.
 
 ## Miten tappojen laskenta toimii
 
-Killfeedin rivit näkyvät ruudulla useita sekunteja, joten sama rivi luetaan monessa peräkkäisessä ruudussa.
-Halo Infinite -killfeedin rivi on muotoa `AapoKaapo [ase] [mitali] 343 BF Scrub`, eli siinä ei ole
-"killed"-sanaa. Kuolema ilman tappajaa on muotoa `☠ 343 BF Scrub`. Rivi lasketaan omaksi tapoksi, kun se
-**alkaa omalla gamertagillasi** (pienet OCR-virheet sallitaan) ja sen perässä on uhrin nimi.
+**Ensisijaisesti HUDin pistemäärästä.** Aim Trainerissa jokainen tappo on yksi piste, joten
+alhaalla keskellä näkyvä pistemäärä on täsmälleen tappojen määrä. Kun pistemäärä on luettu kerran
+luotettavasti, run laskee tapot siitä (ohjauspaneelin Events: *counting kills from the HUD score*).
+Lukema hyväksytään, kun se toistuu muutamassa ruudussa peräkkäin, ei pienene eikä hyppää epäuskottavasti.
 
-Rivit näkyvät ruudulla useita sekunteja, joten sama rivi luetaan monessa peräkkäisessä ruudussa.
-`KillfeedTracker` pitää kirjaa jo nähdyistä riveistä ja kohdistaa jokaisen uuden ruudun niihin
-(tekstin samankaltaisuus + rivien siirtymä), joten vain uudet rivit lasketaan. Jos OCR ei saa yhdestä
-ruudusta mitään irti (esim. räjähdys tekstin takana), rivejä ei lasketa uudelleen.
+**Killfeed on varajärjestelmä** ennen kuin pistemäärä on luettu, tai jos `score` on pois päältä.
+Rivi on muotoa `AapoKaapo [ase] [mitali] 343 BF Scrub`, eli siinä ei ole "killed"-sanaa. Rivi on oma
+tappo, kun se alkaa omalla gamertagillasi ja perässä on uhrin nimi.
 
-Aim Trainerissa jokainen tappo on yksi piste, joten HUDin pistemäärä (alhaalla keskellä) toimii
-tarkistuksena. Pistelukema hyväksytään, kun se toistuu muutamassa ruudussa peräkkäin, ei pienene eikä
-hyppää epäuskottavasti.
+Halon killfeedissä uusin rivi on aina alimpana, ja jokainen uusi rivi siirtää vanhoja yhden paikan
+ylöspäin. Seuranta muistaa, mikä rivi on missäkin paikassa, ja valitsee jokaisessa ruudussa
+siirtymän (uusien rivien määrän), joka selittää luetut rivit parhaiten:
 
-Rajoitus: jos kaikki killfeedin rivit ovat täsmälleen samat (sama uhrin nimi) ja vanhin rivi katoaa samassa
-ruudussa kuin uusi ilmestyy, tämä yksi tappo voi jäädä laskematta. `score`-alue tai post-game-ruudun
-korjaus (`end_missing_kills_tolerance`) paikkaa tällaiset tilanteet.
+- ikonien kohdalla vaihtelevat roskamerkit eivät haittaa, koska riviä verrataan tappajan ja uhrin nimistä
+- yksittäisen ruudun lukuvirhe (puuttuva tai sotkuinen rivi) ei lisää eikä poista tappoja
+- tappo lasketaan vasta, kun rivi on luettu kahdessa ruudussa
 
-Kirkas tausta killfeedin takana (esim. taivas) voi heikentää tunnistusta. Tarkista ohjauspaneelista,
-mitä OCR lukee, ja säädä tarvittaessa `text_threshold`-arvoa.
+Rajoitus: jos killfeedin kaikki rivit ovat täsmälleen samat (sama uhrin nimi) ja vanhin rivi katoaa
+samalla hetkellä kuin uusi ilmestyy, ruutu näyttää täsmälleen samalta kuin ennen. Silloin killfeedistä ei voi
+nähdä uutta tappoa. Siksi pistemäärä on ensisijainen laskuri.
+
+## Alun ja lopun tunnistus
+
+- **Alku:** latausruudun vinkki (otsikko + lause vasemmassa alakulmassa, molemmat alkavat samasta
+  kohdasta) katoaa. Keskitetty teksti, kuten kuolin- tai respawn-ilmoitus, ei kelpaa latausruuduksi.
+- **Kesken runin** latausruudun näköinen ruutu keskeyttää runin vasta, kun se on näkynyt
+  `detection.loading_abort_seconds` (oletus 10 s) yhtäjaksoisesti. Lyhyet ruudut ohitetaan
+  (Events: *ignored short loading-like screen during run*).
+- **Loppu:** post-game-ruudussa pitää lukea sekä *OPERATION* että *CHALLENGES*.
+
+Jos tunnistus laukeaa yhä väärin, ohjauspaneelin Events-lista kertoo, mikä sääntö laukesi. Lähetä
+silloin kuvakaappaus kyseisestä ruudusta.
 
 ## Leaderboard-API
 

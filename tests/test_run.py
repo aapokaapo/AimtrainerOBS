@@ -197,10 +197,52 @@ def test_loading_screen_aborts_unfinished_run_and_starts_next():
     m.update(Signals(loading=False), 3.0)
     assert m.run.state == RUNNING
     m.update(Signals(loading=False, new_kills=1), 4.0)
-    # Player quits and queues again: the next loading screen appears.
+    # Player quits and queues again: the next (long) loading screen appears.
     m.update(Signals(loading=True), 20.0)
-    m.update(Signals(loading=True), 21.0)
+    m.update(Signals(loading=True), 31.0)
     assert m.run.state == IDLE
-    m.update(Signals(loading=False), 30.0)
-    m.update(Signals(loading=False), 31.0)
-    assert m.run.state == RUNNING and m.run.kills == 0 and m.run.started_at == 30.0
+    m.update(Signals(loading=False), 40.0)
+    m.update(Signals(loading=False), 41.0)
+    assert m.run.state == RUNNING and m.run.kills == 0 and m.run.started_at == 40.0
+
+
+def test_short_text_screen_during_run_is_ignored():
+    """Death / respawn screen read as a 'loading screen' must not restart the run."""
+    m = _machine()
+    m.update(Signals(loading=True), 0.0)
+    m.update(Signals(loading=True), 1.0)
+    m.update(Signals(loading=False), 2.0)
+    m.update(Signals(loading=False), 3.0)
+    assert m.run.state == RUNNING and m.run.started_at == 2.0
+    m.update(Signals(loading=False, new_kills=1), 4.0)
+    for t in (10.0, 11.0, 12.0, 14.0):          # 4 s death screen
+        m.update(Signals(loading=True), t)
+    m.update(Signals(loading=False), 15.0)
+    m.update(Signals(loading=False), 16.0)
+    assert m.run.state == RUNNING
+    assert m.run.started_at == 2.0 and m.run.kills == 1
+
+
+def test_long_loading_screen_during_run_aborts():
+    m = _machine(loading_abort_seconds=10)
+    m.update(Signals(start=True), 0.0)
+    m.update(Signals(loading=True), 5.0)
+    m.update(Signals(loading=True), 14.0)
+    assert m.run.state == RUNNING
+    m.update(Signals(loading=True), 15.5)
+    assert m.run.state == IDLE                 # aborted, waiting for the next match
+    m.update(Signals(loading=False), 20.0)
+    m.update(Signals(loading=False), 21.0)
+    assert m.run.state == RUNNING and m.run.started_at == 20.0
+
+
+def test_hud_score_takes_over_from_killfeed():
+    m = _machine()
+    m.update(Signals(start=True), 0.0)
+    m.update(Signals(new_kills=1), 1.0)
+    m.update(Signals(new_kills=1, score=1), 2.0)   # killfeed double count corrected
+    assert m.run.kills == 1 and m.run.score_locked
+    m.update(Signals(new_kills=3), 3.0)            # killfeed ignored from now on
+    assert m.run.kills == 1
+    m.update(Signals(score=2), 4.0)
+    assert m.run.kills == 2

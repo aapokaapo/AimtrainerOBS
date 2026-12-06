@@ -207,3 +207,26 @@ def test_full_match_loading_to_post_game():
     assert run.kills == 5
     assert run.started_at == pytest.approx(2.0)
     assert run.elapsed(99) == pytest.approx(8.0)  # 2.0 -> post-game screen at 10.0
+
+
+def test_end_probe_needs_both_words():
+    from aimtrainer_overlay.config import DEFAULT_CONFIG
+
+    probe = vision.Probe.from_config(DEFAULT_CONFIG["detection"]["end"], None)
+    assert probe.matches("OPERATION\nLAST STAND\nCHALLENGES")
+    assert not probe.matches("CHALLENGES")
+    assert not probe.matches("Respawn in 3 OPERATOR")
+
+
+def test_centred_death_text_is_not_a_loading_screen():
+    from aimtrainer_overlay.config import DEFAULT_CONFIG
+
+    probe = vision.Probe.from_config(DEFAULT_CONFIG["detection"]["loading"], None)
+    frame = np.random.default_rng(2).integers(30, 100, size=(1080, 1920, 3), dtype=np.uint8)
+    # Two centred lines with plenty of words, like a death / respawn message.
+    for y, text in ((925, "Killed by 343 BF Scrub with the Commando"),
+                    (975, "Press button to respawn when you are ready")):
+        (tw, _), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.9, 2)
+        cv2.putText(frame, text, ((1920 - tw) // 2, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (240, 240, 240), 2)
+    assert not probe.check(frame)
+    assert probe.check(_loading_frame())
