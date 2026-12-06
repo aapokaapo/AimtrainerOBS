@@ -136,12 +136,71 @@ class Probe:
                                    cfg.get("min_word_length", 3), cfg.get("text_threshold", 170),
                                    min_lines=cfg.get("min_lines", 2),
                                    max_line_left=cfg.get("max_line_left", 0.1))
+        if kind == "color":
+            return ColorProbe(cfg.get("region", [0, 0, 1, 1]),
+                              min_blue_minus_red=cfg.get("min_blue_minus_red", 25),
+                              min_blue_fraction=cfg.get("min_blue_fraction", 0.6),
+                              brightness=cfg.get("brightness", [30, 60]),
+                              max_white_fraction=cfg.get("max_white_fraction", 0.01))
+        if kind == "all":
+            probes = [Probe.from_config(c, base_dir) for c in cfg.get("probes", [])]
+            return AllProbe([p for p in probes if p is not None])
         if kind == "template":
             path = Path(cfg["template"])
             if not path.is_absolute():
                 path = base_dir / path
             return TemplateProbe(cfg["region"], path, cfg.get("threshold", 0.7))
         raise ValueError(f"Unknown probe type: {kind}")
+
+
+class AllProbe(Probe):
+    """Fires when every sub-probe fires; cheap probes should come first."""
+
+    def __init__(self, probes: Sequence[Probe]) -> None:
+        self.probes = list(probes)
+
+    def check(self, frame: np.ndarray) -> bool:
+        return bool(self.probes) and all(p.check(frame) for p in self.probes)
+
+
+class ColorProbe(Probe):
+    """Fires on a dark, blue picture: the space loading screen.
+
+    Halo Infinite shows the same space picture (dark blue nebula) before and
+    after every match. Gameplay is far brighter and rarely mostly blue, so
+    the colour alone separates the two; it is cheap enough to run on every
+    frame.
+    """
+
+    def __init__(self, region: Region, min_blue_minus_red: float = 25,
+                 min_blue_fraction: float = 0.6, brightness: Sequence[float] = (30, 60),
+                 max_white_fraction: float = 0.01) -> None:
+        self.region = region
+        self.min_blue_minus_red = min_blue_minus_red
+        self.min_blue_fraction = min_blue_fraction
+        self.brightness = brightness
+        self.max_white_fraction = max_white_fraction
+
+    def measure(self, frame: np.ndarray) -> dict[str, float]:
+        area = crop(frame, self.region)
+        small = cv2.resize(area, (160, 90), interpolation=cv2.INTER_AREA).astype(np.float32)
+        b, r = small[..., 0], small[..., 2]
+        gray = small.mean(axis=2)
+        diff = b - r
+        return {
+            "blue_minus_red": float(diff.mean()),
+            "blue_fraction": float((diff > 15).mean()),
+            "brightness": float(gray.mean()),
+            "white_fraction": float((gray > 200).mean()),
+        }
+
+    def check(self, frame: np.ndarray) -> bool:
+        m = self.measure(frame)
+        lo, hi = self.brightness
+        return (m["blue_minus_red"] >= self.min_blue_minus_red
+                and m["blue_fraction"] >= self.min_blue_fraction
+                and lo <= m["brightness"] <= hi
+                and m["white_fraction"] <= self.max_white_fraction)
 
 
 class TextProbe(Probe):

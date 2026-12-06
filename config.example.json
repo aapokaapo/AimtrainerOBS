@@ -45,18 +45,39 @@
   "detection": {
     "in_game": null,
     "loading": {
-      "type": "text_amount",
-      "region": [
-        0.12,
-        0.82,
-        0.76,
-        0.12
-      ],
-      "min_words": 5,
-      "min_lines": 2,
-      "max_line_left": 0.1
+      "type": "all",
+      "probes": [
+        {
+          "type": "color",
+          "region": [
+            0,
+            0,
+            1,
+            1
+          ],
+          "min_blue_minus_red": 25,
+          "min_blue_fraction": 0.6,
+          "brightness": [
+            30,
+            60
+          ],
+          "max_white_fraction": 0.01
+        },
+        {
+          "type": "text_amount",
+          "region": [
+            0.12,
+            0.82,
+            0.76,
+            0.12
+          ],
+          "min_words": 5,
+          "min_lines": 2,
+          "max_line_left": 0.1
+        }
+      ]
     },
-    "loading_abort_seconds": 10,
+    "end_offset_seconds": 5.4,
     "start_delay_seconds": 0.0,
     "start": null,
     "end": {
@@ -74,11 +95,12 @@
       "match": "all",
       "threshold": 0.8
     },
+    "end_screen_offset_seconds": 11.5,
     "end_missing_kills_tolerance": 3,
-    "end_fallback_seconds": 15,
+    "end_fallback_seconds": 30,
     "confirm_seconds": 0.5,
     "lost_timeout_seconds": 20,
-    "idle_timeout_seconds": 30,
+    "idle_timeout_seconds": 90,
     "result_hold_seconds": 30
   },
   "recent_kpm_window_seconds": 30

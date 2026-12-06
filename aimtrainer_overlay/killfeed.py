@@ -42,6 +42,19 @@ def similarity(a: str, b: str) -> float:
     return SequenceMatcher(None, a, b).ratio()
 
 
+# Medal / announcement lines in the feed: "AapoKaapo earned an OVERKILL",
+# "AapoKaapo achieved a KILLTACULAR". They start with the gamertag too.
+NOT_A_VICTIM = ("earned", "achieved", "unlocked", "is", "was", "has", "got")
+
+
+def _is_announcement(words: Sequence[str]) -> bool:
+    if not words:
+        return False
+    first = words[0]
+    return any(first == w or (len(w) >= 5 and similarity(first, w) >= 0.7)
+               for w in NOT_A_VICTIM)
+
+
 class KillClassifier:
     """Decides whether a killfeed line is a kill made by the player.
 
@@ -71,6 +84,8 @@ class KillClassifier:
                 if len(candidate) > len(self.gamertag) + 3:
                     break
                 if similarity(candidate, self.gamertag) >= self.name_similarity:
+                    if _is_announcement(words[end:]):
+                        return False
                     victim = "".join(words[end:])
                     # The weapon/medal icons can read as 1-2 junk letters;
                     # a victim name is longer than that.

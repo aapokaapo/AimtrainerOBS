@@ -140,8 +140,8 @@ def _loading_frame(w=1920, h=1080, seed=0):
     """Mimics the loading screen: dark blue space, bright nebula, tip text lower left."""
     rng = np.random.default_rng(seed)
     frame = np.zeros((h, w, 3), dtype=np.uint8)
-    frame[:] = (60, 35, 15)  # BGR dark blue
-    cv2.circle(frame, (int(w * 0.65), int(h * 0.55)), int(h * 0.35), (230, 200, 170), -1)
+    frame[:] = (50, 25, 10)  # BGR dark blue
+    cv2.circle(frame, (int(w * 0.65), int(h * 0.55)), int(h * 0.25), (150, 110, 70), -1)
     frame = cv2.GaussianBlur(frame, (0, 0), h * 0.08)
     frame = cv2.add(frame, rng.integers(0, 25, size=frame.shape, dtype=np.uint8))
     s = h / 1125
@@ -164,8 +164,8 @@ def test_loading_screen_detected():
     assert not probe.check(game)
 
 
-def test_full_match_loading_to_post_game():
-    """Loading screen -> 5 kills -> post-game screen, with real OCR."""
+def test_full_match_space_screen_to_space_screen():
+    """Space screen -> 5 kills -> space screen again, with real OCR."""
     from aimtrainer_overlay.app import Overlay
     from aimtrainer_overlay.config import DEFAULT_CONFIG
     import copy
@@ -173,6 +173,7 @@ def test_full_match_loading_to_post_game():
     cfg = copy.deepcopy(DEFAULT_CONFIG)
     cfg["gamertag"] = "AapoKaapo"
     cfg["target_kills"] = 5
+    cfg["detection"]["end_offset_seconds"] = 1.0
     overlay = Overlay(cfg)
     det = cfg["detection"]
     loading = vision.Probe.from_config(det["loading"], None)
@@ -188,12 +189,14 @@ def test_full_match_loading_to_post_game():
 
     kills_at = [3.0, 4.2, 5.4, 6.6, 7.8]
     t = 0.0
-    while t < 12.0:
+    while t < 14.0:
         if t < 2.0:
             frame = _loading_frame(seed=int(t * 10))
         elif t < 10.0:
             visible = [("AapoKaapo", f"343 Bot{i}") for i, kt in enumerate(kills_at) if kt <= t < kt + 4]
             frame = render(list(reversed(visible)), rng)
+        elif t < 12.0:
+            frame = _loading_frame(seed=int(t * 10))
         else:
             frame = post_game()
         lines = vision.killfeed_lines(frame, KF)
@@ -206,7 +209,8 @@ def test_full_match_loading_to_post_game():
     assert run.state == FINISHED
     assert run.kills == 5
     assert run.started_at == pytest.approx(2.0)
-    assert run.elapsed(99) == pytest.approx(8.0)  # 2.0 -> post-game screen at 10.0
+    # 2.0 -> space screen at 10.0, minus end_offset_seconds
+    assert run.elapsed(99) == pytest.approx(7.0)
 
 
 def test_end_probe_needs_both_words():
@@ -230,3 +234,15 @@ def test_centred_death_text_is_not_a_loading_screen():
         cv2.putText(frame, text, ((1920 - tw) // 2, y), cv2.FONT_HERSHEY_SIMPLEX, 0.9, (240, 240, 240), 2)
     assert not probe.check(frame)
     assert probe.check(_loading_frame())
+
+
+def test_tip_text_on_a_bright_frame_is_not_a_loading_screen():
+    """The tip-text check alone fired during gameplay: the colour check stops it."""
+    from aimtrainer_overlay.config import DEFAULT_CONFIG
+
+    probe = vision.Probe.from_config(DEFAULT_CONFIG["detection"]["loading"], None)
+    frame = _loading_frame()
+    sky = np.full_like(frame, (200, 160, 120))  # bright blue sky, like a map
+    mixed = cv2.addWeighted(frame, 0.4, sky, 0.6, 0)
+    assert not probe.check(mixed)
+    assert vision.ColorProbe([0, 0, 1, 1]).check(_loading_frame())

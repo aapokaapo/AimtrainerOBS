@@ -166,3 +166,11 @@ def test_unreadable_frame_does_not_recount():
     assert len(t.update(feed(lines), 0.8)) == 0
     new = ["AapoKaapo == 343 C"] + lines
     assert len(t.update(feed(new), 1.0)) + len(t.update(feed(new), 1.2)) == 1
+
+
+def test_medal_lines_are_not_kills():
+    clf = KillClassifier("AapoKaapo")
+    assert not clf.is_player_kill("AapoKaapo earned an OVERKILL")
+    assert not clf.is_player_kill("AapoKaapo achieved a KILLTACULAR")
+    assert not clf.is_player_kill("AapoKaapo eamed a Double Kill")  # OCR typo
+    assert clf.is_player_kill("AapoKaapo 343 BF Scrub")

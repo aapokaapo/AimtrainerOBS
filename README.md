@@ -4,11 +4,15 @@ Live-overlay OBS:ään **AapoKaapo Aim Trainer** -custom gamelle (Halo Infinite)
 
 Overlay lukee pelikuvaa ruudulta ja tekee seuraavat asiat:
 
-- **tunnistaa matsin alun**, kun latausruutu (vinkkiteksti vasemmassa alakulmassa) katoaa
-- **laskee pelaajan tapot killfeedistä** tekstintunnistuksella (OCR) ja tarkistaa määrän HUDin pistemäärästä
-- **tunnistaa matsin lopun** post-game-ruudusta (*OPERATION … / CHALLENGES*). Aika päättyy samaan kohtaan kuin pelin oma matsiaika.
-- näyttää kuluneen ajan, tapot, tapot/min ja **ennusteen loppuajasta** nykyisellä tahdilla
-- näyttää **yhdessä palkissa** nykyisen runin edistymisen sekä sen, missä **PB** ja **Current #1** olivat samalla ajanhetkellä. PB ja #1 haetaan [leaderboard-sivun](https://aimtrainer.aapokaapostats.site) API:sta.
+- **käynnistää kellon**, kun matsia edeltävä avaruusruutu (latausruutu) katoaa, ja **pysäyttää sen**, kun avaruusruutu tulee matsin jälkeen uudelleen
+- **laskee pelaajan tapot** HUDin pistemäärästä ja killfeedistä tekstintunnistuksella (OCR)
+- näyttää isolla **nykyisen tapot/min-tahdin**. Väri kertoo, oletko **nopeampi vai hitaampi kuin PB ja WR**:
+  - **kultainen**: nopeampi kuin WR (#1)
+  - **vihreä**: nopeampi kuin PB
+  - **punainen**: hitaampi kuin PB
+
+  PB- ja WR-laatat näyttävät eron tapot/min-lukuna (▲ vihreä = nopeampi, ▼ punainen = hitaampi).
+- näyttää **yhdessä edistymispalkissa** nykyisen runin sekä sen, missä **PB** ja **WR** olivat samalla ajanhetkellä. PB ja #1 haetaan [leaderboard-sivun](https://aimtrainer.aapokaapostats.site) API:sta.
 
 ![overlay](docs/overlay.png)
 
@@ -89,7 +93,7 @@ Kuvaa haetaan vain OBS:n ollessa käynnissä. Jos OBS suljetaan, overlay yhdist�
 python -m aimtrainer_overlay
 ```
 
-- **Overlay:** lisää OBS:ään *Browser Source*, URL `http://127.0.0.1:8765/`, koko 740×230.
+- **Overlay:** lisää OBS:ään *Browser Source*, URL `http://127.0.0.1:8765/`, koko 740×205.
   Suomenkieliset tekstit saat osoitteella `http://127.0.0.1:8765/?lang=fi`, ja koon voi muuttaa parametrilla `&scale=1.5`.
 - **Ohjauspaneeli:** `http://127.0.0.1:8765/control`. Sen voi lisätä OBS:ään custom dockiksi (*Docks → Custom Browser Docks*).
   Paneelissa on Start/Stop/Reset- ja ±1 kill -napit sekä OCR:n lukema killfeed, joten tunnistusta on helppo tarkistaa.
@@ -127,11 +131,13 @@ python -m aimtrainer_overlay test ruutu.png
 - `killfeed.max_line_left`: rivit, jotka alkavat tätä kauempana alueen vasemmasta reunasta (osuus leveydestä), ohitetaan. Näin tähtäimen viereinen "Killed …"-ilmoitus ei sekoita killfeediä.
 - `score`: HUDin pistealue. `null` poistaa sen käytöstä.
 - `killfeed.text_threshold`: kirkkausraja tekstille (0–255). Laske arvoa, jos OCR ei löydä tekstiä.
-- `detection.loading`: latausruudun vinkkitekstin alue. Run alkaa, kun teksti katoaa.
-- `detection.loading_abort_seconds`: kuinka kauan latausruudun pitää näkyä kesken runin, ennen kuin run keskeytetään.
-- `detection.end`: post-game-ruudun alue ja avainsanat (`challenges`, `operation`).
-- `detection.start_delay_seconds`: korjaa aloitusaikaa, jos matsi alkaa hieman latausruudun jälkeen.
-- `detection.end_fallback_seconds`: jos post-game-ruutua ei tunnisteta, run päättyy 100. tappoon tämän ajan kuluttua.
+- `detection.loading`: avaruusruudun tunnistus. Siinä on kaksi ehtoa, joiden molempien pitää täyttyä:
+  - `color`: koko kuva on tumman sininen (sinisen ja punaisen ero, kirkkaus, valkoisten pikselien osuus)
+  - `text_amount`: vasemmassa alakulmassa on vinkin otsikko ja lause
+- `detection.end_offset_seconds` (oletus 5,4): avaruusruutu ilmestyy matsin jälkeen tämän verran pelin oman kellon pysähtymisen jälkeen. Siksi loppuaika on avaruusruudun alku miinus tämä arvo. Säädä arvoa, jos aikasi eroaa leaderboardin ajasta aina saman verran.
+- `detection.start_delay_seconds`: korjaa aloitusaikaa, jos matsi alkaa hieman avaruusruudun jälkeen.
+- `detection.end`: varatunnistus post-game-ruudulle (*OPERATION / CHALLENGES*), jos avaruusruutu jää huomaamatta.
+- `detection.end_fallback_seconds`: jos loppuruutua ei tunnisteta, run päättyy 100. tappoon tämän ajan kuluttua. Jos avaruusruutu tulee myöhemmin, aika korjataan sen mukaan.
 
 ## Miten tappojen laskenta toimii
 
@@ -142,7 +148,8 @@ Lukema hyväksytään, kun se toistuu muutamassa ruudussa peräkkäin, ei pienen
 
 **Killfeed on varajärjestelmä** ennen kuin pistemäärä on luettu, tai jos `score` on pois päältä.
 Rivi on muotoa `AapoKaapo [ase] [mitali] 343 BF Scrub`, eli siinä ei ole "killed"-sanaa. Rivi on oma
-tappo, kun se alkaa omalla gamertagillasi ja perässä on uhrin nimi.
+tappo, kun se alkaa omalla gamertagillasi ja perässä on uhrin nimi. Mitalirivit, kuten
+*AapoKaapo earned an OVERKILL* tai *AapoKaapo achieved a KILLTACULAR*, eivät ole tappoja.
 
 Halon killfeedissä uusin rivi on aina alimpana, ja jokainen uusi rivi siirtää vanhoja yhden paikan
 ylöspäin. Seuranta muistaa, mikä rivi on missäkin paikassa, ja valitsee jokaisessa ruudussa
@@ -158,15 +165,25 @@ nähdä uutta tappoa. Siksi pistemäärä on ensisijainen laskuri.
 
 ## Alun ja lopun tunnistus
 
-- **Alku:** latausruudun vinkki (otsikko + lause vasemmassa alakulmassa, molemmat alkavat samasta
-  kohdasta) katoaa. Keskitetty teksti, kuten kuolin- tai respawn-ilmoitus, ei kelpaa latausruuduksi.
-- **Kesken runin** latausruudun näköinen ruutu keskeyttää runin vasta, kun se on näkynyt
-  `detection.loading_abort_seconds` (oletus 10 s) yhtäjaksoisesti. Lyhyet ruudut ohitetaan
-  (Events: *ignored short loading-like screen during run*).
-- **Loppu:** post-game-ruudussa pitää lukea sekä *OPERATION* että *CHALLENGES*.
+Halo näyttää saman avaruusruudun ennen jokaista matsia ja jokaisen matsin jälkeen.
 
-Jos tunnistus laukeaa yhä väärin, ohjauspaneelin Events-lista kertoo, mikä sääntö laukesi. Lähetä
-silloin kuvakaappaus kyseisestä ruudusta.
+- **Alku:** avaruusruutu katoaa.
+- **Loppu:** avaruusruutu ilmestyy uudelleen. Aika on avaruusruudun alku miinus `end_offset_seconds`, jolloin se osuu samaan kohtaan kuin pelin oma matsiaika.
+- Avaruusruutu tunnistetaan värin **ja** vinkkitekstin perusteella. Kuolinruutu tai muu teksti pelin aikana ei siksi enää käynnistä tai pysäytä kelloa.
+- Jos run päättyy alle 100 tappoon (esim. *End game* valikosta), se näytetään keskeytettynä (*Aborted*).
+- Matsin jälkeinen avaruusruutu ei aloita uutta runia. Jos käynnistät matsin heti uudelleen (*Restart match*), uusi run alkaa ensimmäisestä tapostasi, ja sen aika lasketaan avaruusruudun katoamisesta.
+
+Ohjauspaneelin Events-lista kertoo, mikä sääntö laukesi.
+
+### Testaus tallenteella
+
+Tunnistusta voi kokeilla OBS-tallenteella ilman peliä:
+
+```bash
+python -m aimtrainer_overlay replay tallenne.mp4
+```
+
+Komento tulostaa tapahtumat videon ajan mukaan (alku, tapot, loppu) sekä lopuksi ajan ja tappomäärän. `--verbose` näyttää myös jokaisen killfeed-lukeman.
 
 ## Leaderboard-API
 

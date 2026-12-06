@@ -80,9 +80,9 @@ class Overlay:
         self.run = Run(
             target_kills=int(cfg["target_kills"]),
             recent_window=float(cfg["recent_kpm_window_seconds"]),
-            # With a post-game screen probe the clock runs until that screen,
-            # as the game's own match time does.
-            auto_finish=not det.get("end"),
+            # With an end screen probe the clock runs until that screen, as
+            # the game's own match time does.
+            auto_finish=not (det.get("end") or det.get("loading")),
         )
         self.machine = GameStateMachine(
             run=self.run,
@@ -92,8 +92,9 @@ class Overlay:
             result_hold=float(det["result_hold_seconds"]),
             end_missing_tolerance=int(det.get("end_missing_kills_tolerance", 3)),
             start_delay=float(det.get("start_delay_seconds", 0.0)),
-            loading_abort_seconds=float(det.get("loading_abort_seconds", 10)),
-            end_fallback_seconds=float(det.get("end_fallback_seconds", 15)),
+            end_offset=float(det.get("end_offset_seconds", 5.4)),
+            end_screen_offset=float(det.get("end_screen_offset_seconds", 11.5)),
+            end_fallback_seconds=float(det.get("end_fallback_seconds", 30)),
         )
         self.pb: Optional[Reference] = None
         self.record: Optional[Reference] = None
@@ -116,6 +117,81 @@ class Overlay:
 # Screen watcher (runs in its own thread: capture and OCR are blocking)
 # ---------------------------------------------------------------------------
 
+class FrameProcessor:
+    """Reads one frame and feeds what it shows to the overlay's state machine.
+
+    Used by the live :class:`ScreenWatcher` and by ``replay`` (a recorded video).
+    """
+
+    def __init__(self, overlay: Overlay, base_dir: Path) -> None:
+        from . import vision
+
+        self.vision = vision
+        self.overlay = overlay
+        cfg = overlay.cfg
+        self.kf = kf = cfg["killfeed"]
+        self.tracker = KillfeedTracker(
+            KillClassifier(cfg.get("gamertag", ""), float(kf["name_similarity"])),
+            newest_at=kf["newest_at"],
+            grace_seconds=float(kf["grace_seconds"]),
+        )
+        det = cfg["detection"]
+        self.in_game = vision.Probe.from_config(det.get("in_game"), base_dir)
+        self.start = vision.Probe.from_config(det.get("start"), base_dir)
+        self.loading = vision.Probe.from_config(det.get("loading"), base_dir)
+        self.end = vision.Probe.from_config(det.get("end"), base_dir)
+        self.score_cfg = cfg.get("score")
+        self.score_filter = ScoreFilter()
+        self._run_started_at: Optional[float] = None
+        self.frame_no = 0
+
+    def process(self, frame, now: float) -> tuple[list, list[str]]:
+        """Returns the killfeed lines read and the new kill entries."""
+        vision, overlay = self.vision, self.overlay
+        lines = vision.killfeed_lines(frame, self.kf)
+        with overlay.lock:
+            running = overlay.run.state == "running"
+            if overlay.run.started_at != self._run_started_at:
+                self._run_started_at = overlay.run.started_at
+                self.score_filter.reset()
+        # The tracker only reports entries it has not seen before, so kills
+        # still on screen from an earlier match are not recounted.
+        new_kills = self.tracker.update(lines, now)
+
+        signals = Signals(new_kills=len(new_kills))
+        if self.in_game is not None:
+            signals.in_game = self.in_game.check(frame)
+        if self.start is not None:
+            signals.start = self.start.check(frame)
+        if self.loading is not None:
+            # Colour check first: cheap enough for every frame.
+            signals.loading = self.loading.check(frame)
+        if self.end is not None and running and self.frame_no % 3 == 0:
+            signals.end = self.end.check(frame)
+        if self.score_cfg and running:
+            value = vision.ocr_number(
+                vision.crop(frame, self.score_cfg["region"]),
+                int(self.score_cfg.get("text_threshold", 170)),
+            )
+            signals.score = self.score_filter.feed(value, overlay.run.target_kills)
+
+        with overlay.lock:
+            overlay.machine.update(signals, now)
+            overlay.last_lines = [l.text for l in lines]
+        self.frame_no += 1
+        return lines, new_kills
+
+
+def check_tesseract(cfg: dict[str, Any]) -> Optional[str]:
+    import pytesseract
+
+    from . import vision
+
+    if cfg["capture"].get("tesseract_cmd"):
+        pytesseract.pytesseract.tesseract_cmd = cfg["capture"]["tesseract_cmd"]
+    return vision.tesseract_problem()
+
+
 class ScreenWatcher(threading.Thread):
     def __init__(self, overlay: Overlay, debug: bool = False) -> None:
         super().__init__(name="screen-watcher", daemon=True)
@@ -126,46 +202,24 @@ class ScreenWatcher(threading.Thread):
     def stop(self) -> None:
         self._stop_event.set()
 
-    def run(self) -> None:  # noqa: C901 - straightforward loop
-        import pytesseract
-
-        from . import vision
-
+    def run(self) -> None:
         cfg = self.overlay.cfg
         base_dir = Path(cfg.get("_path", "config.json")).resolve().parent
         cap = cfg["capture"]
-        if cap.get("tesseract_cmd"):
-            pytesseract.pytesseract.tesseract_cmd = cap["tesseract_cmd"]
-        problem = vision.tesseract_problem()
+        problem = check_tesseract(cfg)
         if problem:
             logger.error("Screen reading not started: %s", problem.splitlines()[0])
             self.overlay.watcher_error = problem.splitlines()[0] + " See the terminal for install help."
             return
-
-        kf = cfg["killfeed"]
-        tracker = KillfeedTracker(
-            KillClassifier(cfg.get("gamertag", ""), float(kf["name_similarity"])),
-            newest_at=kf["newest_at"],
-            grace_seconds=float(kf["grace_seconds"]),
-        )
-        det = cfg["detection"]
         try:
-            in_game = vision.Probe.from_config(det.get("in_game"), base_dir)
-            start = vision.Probe.from_config(det.get("start"), base_dir)
-            loading = vision.Probe.from_config(det.get("loading"), base_dir)
-            end = vision.Probe.from_config(det.get("end"), base_dir)
+            processor = FrameProcessor(self.overlay, base_dir)
             grabber = make_grabber(cap)
         except Exception as exc:  # show the problem on the control page
             logger.exception("Screen watcher could not start")
             self.overlay.watcher_error = str(exc)
             return
 
-        score_cfg = cfg.get("score")
-        score_filter = ScoreFilter()
-        run_started_at = None
         frame_time = 1.0 / max(1.0, float(cap["fps"]))
-        slow_every = 3  # probes that need not run on every frame
-        frame_no = 0
         last_error: Optional[str] = None
         black_frames = 0
 
@@ -183,35 +237,7 @@ class ScreenWatcher(threading.Thread):
                            "capture.obs.source is the source that shows the game.")
                     logger.error(msg)
                     self.overlay.watcher_error = msg
-                lines = vision.killfeed_lines(frame, kf)
-                with self.overlay.lock:
-                    running = self.overlay.run.state == "running"
-                    if self.overlay.run.started_at != run_started_at:
-                        run_started_at = self.overlay.run.started_at
-                        score_filter.reset()
-                # The tracker only reports entries it has not seen before, so
-                # kills still on screen from an earlier match are not recounted.
-                new_kills = tracker.update(lines, now)
-
-                signals = Signals(new_kills=len(new_kills))
-                if in_game is not None:
-                    signals.in_game = in_game.check(frame)
-                if start is not None:
-                    signals.start = start.check(frame)
-                if loading is not None and (not running or frame_no % slow_every == 0):
-                    signals.loading = loading.check(frame)
-                if end is not None and (running or frame_no % slow_every == 0):
-                    signals.end = end.check(frame)
-                if score_cfg and running:
-                    value = vision.ocr_number(
-                        vision.crop(frame, score_cfg["region"]),
-                        int(score_cfg.get("text_threshold", 170)),
-                    )
-                    signals.score = score_filter.feed(value, self.overlay.run.target_kills)
-
-                with self.overlay.lock:
-                    self.overlay.machine.update(signals, now)
-                    self.overlay.last_lines = [l.text for l in lines]
+                lines, new_kills = processor.process(frame, now)
                 if black_frames < 30:
                     self.overlay.watcher_error = None
                 last_error = None
@@ -227,8 +253,63 @@ class ScreenWatcher(threading.Thread):
                     last_error = str(exc)
                 self.overlay.watcher_error = str(exc)
                 time.sleep(1.0)
-            frame_no += 1
             self._stop_event.wait(max(0.0, frame_time - (time.monotonic() - t0)))
+
+
+def replay(cfg: dict[str, Any], video: str, fps: float = 6.0, start: float = 0.0,
+           verbose: bool = False) -> dict[str, Any]:
+    """Run the detection on a recorded video, as if it were live.
+
+    Prints the state machine's events with the video time and returns the
+    final snapshot (``elapsed``, ``kills``, ``state``...).
+    """
+    import cv2
+
+    problem = check_tesseract(cfg)
+    if problem:
+        raise SystemExit(problem)
+    overlay = Overlay(cfg)
+    base_dir = Path(cfg.get("_path", "config.json")).resolve().parent
+    processor = FrameProcessor(overlay, base_dir)
+    cap = cv2.VideoCapture(video)
+    if not cap.isOpened():
+        raise SystemExit(f"Could not open {video}")
+    video_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    step = max(1, int(round(video_fps / fps)))
+    if start:
+        cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000)
+    index = int(cap.get(cv2.CAP_PROP_POS_FRAMES))
+    seen_events = 0
+    last_state = None
+    last_kills = 0
+    t = start
+    while True:
+        ok = cap.grab()
+        if not ok:
+            break
+        if index % step == 0:
+            ok, frame = cap.retrieve()
+            if not ok:
+                break
+            t = index / video_fps
+            lines, new_kills = processor.process(frame, t)
+            run = overlay.run
+            events = overlay.machine.events
+            for ev in events[seen_events:]:
+                print(f"{t:7.2f}s  {ev}")
+            seen_events = len(events)
+            if run.kills != last_kills or run.state != last_state:
+                if run.state != "idle":
+                    print(f"{t:7.2f}s    {run.state:8} kills={run.kills:3d} "
+                          f"time={run.elapsed(t):6.2f}s")
+                last_kills, last_state = run.kills, run.state
+            if verbose and (lines or new_kills):
+                print(f"{t:7.2f}s    feed={[l.text for l in lines]} new={new_kills}")
+        index += 1
+    cap.release()
+    snap = overlay.run.snapshot(t)
+    print(f"\nResult: {snap['state']}, {snap['kills']} kills, time {snap['elapsed']:.2f} s")
+    return snap
 
 
 # ---------------------------------------------------------------------------

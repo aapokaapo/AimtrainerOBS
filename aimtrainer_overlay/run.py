@@ -215,17 +215,28 @@ class GameStateMachine:
     run: Run
     confirm_seconds: float = 0.5
     lost_timeout: float = 20.0
-    idle_timeout: float = 30.0
+    idle_timeout: float = 90.0
     result_hold: float = 30.0
     end_missing_tolerance: int = 3
     start_delay: float = 0.0
-    # Finish this long after the target kill if the post-game screen is
-    # never recognised.
-    end_fallback_seconds: float = 15.0
-    loading_abort_seconds: float = 10.0
+    # The space screen after a match appears this long after the game's own
+    # match timer stops, so the run ends this much before it.
+    end_offset: float = 5.4
+    # Same for the post-game "OPERATION / CHALLENGES" screen (a fallback for
+    # when the space screen was missed).
+    end_screen_offset: float = 11.5
+    # Finish this long after the target kill if no end screen is seen.
+    end_fallback_seconds: float = 30.0
+    # A match that starts right after the post-game space screen (restart)
+    # is recognised by a kill within this many seconds.
+    restart_window: float = 90.0
     _loading_since: Optional[float] = None
+    _loading_last: Optional[float] = None
+    _loading_gone_at: Optional[float] = None
     _loading_seen: bool = False
-    _loading_gone_since: Optional[float] = None
+    _post_game_loading: bool = False
+    _pending_start: Optional[float] = None
+    _fallback_finish: bool = False
     _in_game_since: Optional[float] = None
     _in_game_last: Optional[float] = None
     _end_since: Optional[float] = None
@@ -236,6 +247,46 @@ class GameStateMachine:
     def _log(self, msg: str) -> None:
         self.events.append(msg)
         del self.events[:-50]
+
+    def _track_loading(self, loading: Optional[bool], now: float) -> Optional[float]:
+        """Follow the space loading screen; return when it went away, if it just did.
+
+        A frame or two of a missed reading does not end the screen: it has
+        to be gone for ``confirm_seconds``.
+        """
+        if loading:
+            if self._loading_since is None:
+                self._loading_since = now
+            self._loading_last = now
+            self._loading_gone_at = None
+            if not self._loading_seen and now - self._loading_since >= self.confirm_seconds:
+                self._loading_seen = True
+                self._log("space screen")
+                return None
+        elif loading is False and self._loading_last is not None:
+            if self._loading_gone_at is None:
+                self._loading_gone_at = now
+            if now - self._loading_gone_at >= self.confirm_seconds:
+                gone_at = self._loading_gone_at
+                self._loading_gone_at = None
+                was_seen = self._loading_seen
+                self._loading_since = self._loading_last = None
+                self._loading_seen = False
+                if was_seen:
+                    return gone_at
+        return None
+
+    def _finish(self, at: float, why: str, now: float) -> None:
+        run = self.run
+        self._fallback_finish = False
+        at = max(at, run.started_at or at)
+        if run.kills < run.target_kills - self.end_missing_tolerance:
+            run.abort(at)  # left / ended the match early: not a result
+            self._log(f"abort ({why}, {run.kills}/{run.target_kills} kills)")
+        else:
+            run.finish(at, missing_tolerance=self.end_missing_tolerance)
+            self._log(f"end ({why})")
+        self._ended_at = now
 
     def update(self, s: Signals, now: float) -> None:  # noqa: C901
         run = self.run
@@ -260,47 +311,55 @@ class GameStateMachine:
             self._end_since = None
         end_confirmed = self._end_since is not None and now - self._end_since >= self.confirm_seconds
 
-        # Loading screen before the match: the run starts when it goes away.
-        loading_ended_at: Optional[float] = None
-        if s.loading:
-            if self._loading_since is None:
-                self._loading_since = now
-            self._loading_gone_since = None
-            if now - self._loading_since >= self.confirm_seconds:
-                if not self._loading_seen:
-                    self._log("loading screen")
-                self._loading_seen = True
-        elif s.loading is False:
-            self._loading_since = None
-            if self._loading_seen:
-                if self._loading_gone_since is None:
-                    self._loading_gone_since = now
-                if now - self._loading_gone_since >= self.confirm_seconds:
-                    loading_ended_at = self._loading_gone_since
-                    self._loading_seen = False
-                    self._loading_gone_since = None
+        # The space loading screen is shown before and after every match.
+        was_seen = self._loading_seen
+        loading_ended_at = self._track_loading(s.loading, now)
+        loading_appeared = self._loading_seen and not was_seen
 
-        if run.state == RUNNING:
-            if (self._loading_since is not None
-                    and now - self._loading_since >= self.loading_abort_seconds):
-                # A new match is loading although this one never ended.
-                run.abort(run.kill_times[-1] if run.kill_times else now)
-                self._log("abort (new match loading)")
-                self._ended_at = now
-            elif loading_ended_at is not None:
-                # A short text screen during the run (death / respawn):
-                # not a loading screen, ignore it.
-                self._log("ignored short loading-like screen during run")
-        if self._loading_seen and run.state in (FINISHED, ABORTED):
-            run.reset()
-            self._armed = True
+        if loading_appeared:
+            if run.state == RUNNING:
+                # The match is over: stop the clock where the game stopped it.
+                self._finish(self._loading_since - self.end_offset, "space screen", now)
+                self._post_game_loading = True
+            elif (run.state in (FINISHED, ABORTED) and self._ended_at is not None
+                  and now - self._ended_at <= self.restart_window
+                  and not self._post_game_loading):
+                # This match's own space screen, after the run already ended
+                # (target-kill fallback or post-game text): it marks the end.
+                if self._fallback_finish:
+                    run.ended_at = max(run.started_at or 0.0, self._loading_since - self.end_offset)
+                    self._log("end time corrected (space screen)")
+                self._fallback_finish = False
+                self._post_game_loading = True
+            elif run.state in (FINISHED, ABORTED) and not self._post_game_loading:
+                run.reset()  # a new match is loading
+                self._armed = True
+            self._pending_start = None
+
+        if loading_ended_at is not None:
+            if self._post_game_loading:
+                # The post-game screens follow; keep showing the result. A
+                # restarted match is recognised by its first kill.
+                self._post_game_loading = False
+                self._pending_start = loading_ended_at + self.start_delay
+            elif run.state in (IDLE, FINISHED, ABORTED):
+                run.reset()
+                run.start(loading_ended_at + self.start_delay)
+                self._log("start (space screen gone)")
+        if self._pending_start is not None and now - self._pending_start > self.restart_window:
+            self._pending_start = None
 
         if run.state in (FINISHED, ABORTED):
             hold_over = self._ended_at is not None and now - self._ended_at >= self.result_hold
-            # A new match may start once the old one is clearly over.
-            if s.start or (self._armed and in_game_confirmed and not end_confirmed):
+            if self._pending_start is not None and (s.new_kills > 0 or s.start):
                 run.reset()
-            elif hold_over and s.in_game is None:
+                run.start(self._pending_start)
+                self._pending_start = None
+                self._log("start (restarted match: kill after the space screen)")
+            # A new match may start once the old one is clearly over.
+            elif s.start or (self._armed and in_game_confirmed and not end_confirmed):
+                run.reset()
+            elif hold_over and s.in_game is None and s.loading is None:
                 run.reset()
                 self._armed = True
 
@@ -308,14 +367,11 @@ class GameStateMachine:
             if s.start:
                 run.start(now)
                 self._log("start (start banner)")
-            elif loading_ended_at is not None:
-                run.start(loading_ended_at + self.start_delay)
-                self._log("start (loading screen gone)")
             elif s.in_game is not None:
                 if self._armed and in_game_confirmed and not end_confirmed:
                     run.start(self._in_game_since if self._in_game_since is not None else now)
                     self._log("start (in-game HUD)")
-            elif s.new_kills > 0 and self._armed:
+            elif s.new_kills > 0 and self._armed and s.loading is None:
                 # No probes configured: the first kill starts the run.
                 run.start(now)
                 self._log("start (first kill)")
@@ -333,12 +389,11 @@ class GameStateMachine:
             if run.state == RUNNING:
                 reached = run.target_reached_at
                 if end_confirmed:
-                    # The game's own match time ends when this screen appears.
-                    run.finish(self._end_since, missing_tolerance=self.end_missing_tolerance)
-                    self._log("end (post-game screen)")
+                    self._finish(self._end_since - self.end_screen_offset, "post-game screen", now)
+                    self._post_game_loading = False
                 elif reached is not None and now - reached >= self.end_fallback_seconds:
-                    run.finish(reached)
-                    self._log("end (target reached, no post-game screen seen)")
+                    self._finish(reached, "target reached, no end screen seen", now)
+                    self._fallback_finish = True
                 elif s.in_game is not None and self._in_game_last is not None and (
                     now - self._in_game_last >= self.lost_timeout
                 ):

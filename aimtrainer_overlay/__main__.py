@@ -26,6 +26,12 @@ def main() -> None:
 
     sub.add_parser("obs-sources", help="list OBS sources and check which one shows the game")
 
+    rep = sub.add_parser("replay", help="run the detection on a recorded video")
+    rep.add_argument("video")
+    rep.add_argument("--fps", type=float, default=6, help="frames per second to read (default 6)")
+    rep.add_argument("--start", type=float, default=0, help="start at this many seconds")
+    rep.add_argument("--verbose", action="store_true", help="print every killfeed reading")
+
     test = sub.add_parser("test", help="run detection on a screenshot and print the results")
     test.add_argument("image")
 
@@ -47,7 +53,7 @@ def main() -> None:
 
         problem = tesseract_problem()
         if problem:
-            if args.command in ("calibrate", "test"):
+            if args.command in ("calibrate", "test", "replay"):
                 raise SystemExit(problem)
             print("\n" + problem + "\n\nStarting without screen reading; the overlay and "
                   "control panel still work.\n")
@@ -56,6 +62,10 @@ def main() -> None:
         from .calibrate import calibrate
 
         calibrate(cfg, Path(args.config), args.image, args.delay, args.only)
+    elif args.command == "replay":
+        from .app import replay
+
+        replay(cfg, args.video, fps=args.fps, start=args.start, verbose=args.verbose)
     elif args.command == "test":
         _test_image(cfg, Path(args.config), args.image)
     else:

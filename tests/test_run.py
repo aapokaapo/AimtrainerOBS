@@ -92,10 +92,8 @@ def test_hud_probe_start_end_and_rearm():
     m.update(Signals(in_game=True), 1.6)
     assert m.run.state == RUNNING
     assert m.run.started_at == 1.0      # start time is when the HUD appeared
-    m.update(Signals(in_game=True, new_kills=2), 3.0)
-    m.update(Signals(in_game=True, end=True), 4.0)
-    m.update(Signals(in_game=True, end=True), 4.6)
-    assert m.run.state == FINISHED and m.run.kills == 2
+    m.update(Signals(in_game=True, new_kills=5), 3.0)
+    assert m.run.state == FINISHED and m.run.kills == 5
     # HUD still visible after the match: must not restart.
     m.update(Signals(in_game=True), 6.0)
     assert m.run.state == FINISHED
@@ -127,7 +125,7 @@ def test_score_corrects_kills():
 def test_end_screen_time_is_when_it_appears():
     """The game's match time ends when the post-game screen appears."""
     m = GameStateMachine(run=Run(target_kills=10, auto_finish=False),
-                         confirm_seconds=0.5, end_missing_tolerance=3)
+                         confirm_seconds=0.5, end_missing_tolerance=3, end_screen_offset=2.0)
     m.update(Signals(start=True), 0.0)
     for t in range(1, 9):  # 8 kills read, 2 missed by the killfeed reader
         m.update(Signals(new_kills=1), float(t))
@@ -135,11 +133,12 @@ def test_end_screen_time_is_when_it_appears():
     m.update(Signals(end=True), 14.6)
     assert m.run.state == FINISHED
     assert m.run.kills == 10
-    assert m.run.elapsed(99.0) == 14.0
+    assert m.run.elapsed(99.0) == 12.0  # screen time - end_screen_offset
 
 
 def test_target_kill_keeps_clock_running_until_end_screen():
-    m = GameStateMachine(run=Run(target_kills=3, auto_finish=False), confirm_seconds=0.5)
+    m = GameStateMachine(run=Run(target_kills=3, auto_finish=False), confirm_seconds=0.5,
+                         end_screen_offset=0.0)
     m.update(Signals(start=True), 0.0)
     for t in (1.0, 2.0, 3.0):
         m.update(Signals(new_kills=1), t)
@@ -162,14 +161,16 @@ def test_end_screen_missed_falls_back_to_target_kill():
     assert m.run.state == FINISHED and m.run.elapsed(99.0) == 3.0
 
 
-def test_end_screen_after_quitting_keeps_real_count():
-    m = GameStateMachine(run=Run(target_kills=10), confirm_seconds=0.5, end_missing_tolerance=3)
+def test_end_screen_after_quitting_is_aborted_with_real_count():
+    m = GameStateMachine(run=Run(target_kills=10), confirm_seconds=0.5, end_missing_tolerance=3,
+                         end_screen_offset=0.0)
     m.update(Signals(start=True), 0.0)
     for t in range(1, 4):
         m.update(Signals(new_kills=1), float(t))
     m.update(Signals(end=True), 10.0)
     m.update(Signals(end=True), 10.6)
-    assert m.run.state == FINISHED and m.run.kills == 3
+    assert m.run.state == ABORTED and m.run.kills == 3
+    assert m.run.elapsed(99.0) == 10.0
 
 
 def test_loading_screen_starts_run_when_it_disappears():
@@ -189,51 +190,86 @@ def test_loading_screen_starts_run_when_it_disappears():
     assert m.run.kills == 1
 
 
-def test_loading_screen_aborts_unfinished_run_and_starts_next():
-    m = _machine()
-    m.update(Signals(loading=True), 0.0)
-    m.update(Signals(loading=True), 1.0)
-    m.update(Signals(loading=False), 2.0)
-    m.update(Signals(loading=False), 3.0)
-    assert m.run.state == RUNNING
-    m.update(Signals(loading=False, new_kills=1), 4.0)
-    # Player quits and queues again: the next (long) loading screen appears.
-    m.update(Signals(loading=True), 20.0)
-    m.update(Signals(loading=True), 31.0)
-    assert m.run.state == IDLE
-    m.update(Signals(loading=False), 40.0)
-    m.update(Signals(loading=False), 41.0)
-    assert m.run.state == RUNNING and m.run.kills == 0 and m.run.started_at == 40.0
-
-
-def test_short_text_screen_during_run_is_ignored():
-    """Death / respawn screen read as a 'loading screen' must not restart the run."""
-    m = _machine()
-    m.update(Signals(loading=True), 0.0)
-    m.update(Signals(loading=True), 1.0)
-    m.update(Signals(loading=False), 2.0)
-    m.update(Signals(loading=False), 3.0)
-    assert m.run.state == RUNNING and m.run.started_at == 2.0
-    m.update(Signals(loading=False, new_kills=1), 4.0)
-    for t in (10.0, 11.0, 12.0, 14.0):          # 4 s death screen
+def _space(m, t0, t1, step=0.5):
+    """The space screen is visible from t0 to t1 (exclusive)."""
+    t = t0
+    while t < t1:
         m.update(Signals(loading=True), t)
+        t += step
+    m.update(Signals(loading=False), t1)
+    m.update(Signals(loading=False), t1 + 0.6)
+
+
+def test_space_screen_ends_run_with_end_offset():
+    m = GameStateMachine(run=Run(target_kills=5, auto_finish=False), confirm_seconds=0.5,
+                         end_offset=5.0)
+    _space(m, 0.0, 10.0)
+    assert m.run.state == RUNNING and m.run.started_at == 10.0
+    for t in range(1, 6):
+        m.update(Signals(loading=False, new_kills=1), 20.0 + t)
+    assert m.run.state == RUNNING        # clock runs until the match ends
+    m.update(Signals(loading=False), 40.0)
+    m.update(Signals(loading=True), 45.0)  # space screen after the match
+    m.update(Signals(loading=True), 45.5)
+    assert m.run.state == FINISHED
+    assert m.run.elapsed(99.0) == 30.0   # 45 - 5 - 10
+    # The space screen goes away and the post-game screens follow: the result stays.
+    _space(m, 46.0, 50.0)
+    m.update(Signals(loading=False), 60.0)
+    assert m.run.state == FINISHED and m.run.kills == 5
+
+
+def test_space_screen_corrects_target_kill_fallback():
+    m = GameStateMachine(run=Run(target_kills=5, auto_finish=False), confirm_seconds=0.5,
+                         end_offset=5.0, end_fallback_seconds=10.0)
+    _space(m, 0.0, 10.0)
+    for t in range(1, 6):
+        m.update(Signals(loading=False, new_kills=1), 20.0 + t)
+    m.update(Signals(loading=False), 36.0)
+    assert m.run.state == FINISHED and m.run.elapsed(99.0) == 15.0  # on the last kill
+    _space(m, 41.0, 46.0)  # the match's space screen, a bit late
+    assert m.run.state == FINISHED and m.run.kills == 5
+    assert m.run.elapsed(99.0) == 26.0   # 41 - 5 - 10
+
+
+def test_space_screen_after_early_quit_aborts():
+    m = _machine(end_offset=5.0)
+    _space(m, 0.0, 10.0)
+    m.update(Signals(loading=False, new_kills=1), 30.0)
+    _space(m, 40.0, 45.0)
+    assert m.run.state == ABORTED and m.run.kills == 1
+    assert m.run.elapsed(99.0) == 25.0
+
+
+def test_next_match_after_lobby_starts_new_run():
+    m = _machine(end_offset=5.0, restart_window=30.0)
+    _space(m, 0.0, 10.0)
+    m.update(Signals(loading=False, new_kills=1), 30.0)
+    _space(m, 40.0, 45.0)                # match over
+    m.update(Signals(loading=False), 100.0)  # lobby
+    _space(m, 120.0, 125.0)              # next match loading
+    assert m.run.state == RUNNING and m.run.started_at == 125.0 and m.run.kills == 0
+
+
+def test_restart_straight_after_match_starts_on_first_kill():
+    m = _machine(end_offset=5.0)
+    _space(m, 0.0, 10.0)
+    m.update(Signals(loading=False, new_kills=1), 30.0)
+    _space(m, 40.0, 45.0)                # match over, restarted right away
+    assert m.run.state == ABORTED
+    m.update(Signals(loading=False, new_kills=1), 70.0)
+    assert m.run.state == RUNNING
+    assert m.run.started_at == 45.0 and m.run.kills == 1
+
+
+def test_space_screen_flicker_does_not_end_run():
+    m = _machine()
+    _space(m, 0.0, 10.0)
+    m.update(Signals(loading=False, new_kills=1), 12.0)
+    m.update(Signals(loading=True), 14.0)    # one misread frame
+    m.update(Signals(loading=False), 14.2)
     m.update(Signals(loading=False), 15.0)
-    m.update(Signals(loading=False), 16.0)
-    assert m.run.state == RUNNING
-    assert m.run.started_at == 2.0 and m.run.kills == 1
-
-
-def test_long_loading_screen_during_run_aborts():
-    m = _machine(loading_abort_seconds=10)
-    m.update(Signals(start=True), 0.0)
-    m.update(Signals(loading=True), 5.0)
-    m.update(Signals(loading=True), 14.0)
-    assert m.run.state == RUNNING
-    m.update(Signals(loading=True), 15.5)
-    assert m.run.state == IDLE                 # aborted, waiting for the next match
-    m.update(Signals(loading=False), 20.0)
-    m.update(Signals(loading=False), 21.0)
-    assert m.run.state == RUNNING and m.run.started_at == 20.0
+    assert m.run.state == RUNNING and m.run.started_at == 10.0 and m.run.kills == 1
 
 
 def test_hud_score_takes_over_from_killfeed():

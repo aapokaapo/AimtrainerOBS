@@ -71,27 +71,40 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # HUD element). Without it and the loading probe, the run starts on
         # your first kill.
         "in_game": None,
-        # Loading screen before the match (tip title + sentence in the lower
-        # left). The run starts when it disappears, like the game's timer.
+        # The space loading screen shown before and after every match: a
+        # dark blue picture with a tip (title + sentence) in the lower left.
+        # The run starts when it disappears and ends when it appears again.
         "loading": {
-            "type": "text_amount",
-            "region": [0.12, 0.82, 0.76, 0.12],
-            "min_words": 5,
-            # Title + sentence, both starting at the region's left edge.
-            "min_lines": 2,
-            "max_line_left": 0.1,
+            "type": "all",
+            "probes": [
+                {
+                    "type": "color",
+                    "region": [0, 0, 1, 1],
+                    "min_blue_minus_red": 25,
+                    "min_blue_fraction": 0.6,
+                    "brightness": [30, 60],
+                    "max_white_fraction": 0.01,
+                },
+                {
+                    "type": "text_amount",
+                    "region": [0.12, 0.82, 0.76, 0.12],
+                    "min_words": 5,
+                    # Title + sentence, both starting at the region's left edge.
+                    "min_lines": 2,
+                    "max_line_left": 0.1,
+                },
+            ],
         },
-        # A loading screen during a run (you quit and queued again) aborts
-        # the run only after this long, so short screens such as the death /
-        # respawn screen never do.
-        "loading_abort_seconds": 10,
+        # The space screen after a match appears this many seconds after the
+        # game's own match timer stops; the run ends this much earlier.
+        "end_offset_seconds": 5.4,
         # Seconds to add to the start (if the match starts a bit after the
         # loading screen disappears).
         "start_delay_seconds": 0.0,
         # Optional probe that fires on a match start banner.
         "start": None,
-        # Probe for the post-game screen. Halo Infinite shows the season's
-        # "OPERATION <name>" / "CHALLENGES" carousel right after the match.
+        # Fallback end: the season's "OPERATION <name>" / "CHALLENGES" screen
+        # that follows the space screen after the match.
         "end": {
             "type": "text",
             "region": [0.30, 0.17, 0.40, 0.30],
@@ -100,20 +113,23 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "match": "all",
             "threshold": 0.8,
         },
-        # The post-game screen appears a few seconds after the final kill. If
-        # the run is this many kills short when it appears, assume the
-        # killfeed reader missed them and count the run as complete.
+        # Seconds between the game's match timer stopping and the post-game
+        # screen appearing.
+        "end_screen_offset_seconds": 11.5,
+        # If the run is at most this many kills short when the match ends,
+        # assume they were just not read and count the run as complete;
+        # otherwise the run was ended early and is shown as aborted.
         "end_missing_kills_tolerance": 3,
-        # If the post-game screen is not recognised this long after the
-        # target kill, end the run on the target kill.
-        "end_fallback_seconds": 15,
+        # If no end screen is recognised this long after the target kill,
+        # end the run on the target kill.
+        "end_fallback_seconds": 30,
         # How long a probe must stay visible before it counts.
         "confirm_seconds": 0.5,
         # Abort a run when the in-game probe is gone this long (menus etc.).
         "lost_timeout_seconds": 20,
         # Abort a run with no kills for this long (used when there is no
         # in-game probe).
-        "idle_timeout_seconds": 30,
+        "idle_timeout_seconds": 90,
         # Keep the final result on screen this long after a run ends.
         "result_hold_seconds": 30,
     },
