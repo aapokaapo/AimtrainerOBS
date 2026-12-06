@@ -189,13 +189,13 @@ def test_full_match_space_screen_to_space_screen():
 
     kills_at = [3.0, 4.2, 5.4, 6.6, 7.8]
     t = 0.0
-    while t < 14.0:
+    while t < 15.0:
         if t < 2.0:
             frame = _loading_frame(seed=int(t * 10))
         elif t < 10.0:
             visible = [("AapoKaapo", f"343 Bot{i}") for i, kt in enumerate(kills_at) if kt <= t < kt + 4]
             frame = render(list(reversed(visible)), rng)
-        elif t < 12.0:
+        elif t < 13.0:
             frame = _loading_frame(seed=int(t * 10))
         else:
             frame = post_game()

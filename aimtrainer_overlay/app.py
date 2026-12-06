@@ -93,6 +93,7 @@ class Overlay:
             end_missing_tolerance=int(det.get("end_missing_kills_tolerance", 3)),
             start_delay=float(det.get("start_delay_seconds", 0.0)),
             end_offset=float(det.get("end_offset_seconds", 5.4)),
+            end_confirm_seconds=float(det.get("end_confirm_seconds", 2.0)),
             end_screen_offset=float(det.get("end_screen_offset_seconds", 11.5)),
             end_fallback_seconds=float(det.get("end_fallback_seconds", 30)),
         )

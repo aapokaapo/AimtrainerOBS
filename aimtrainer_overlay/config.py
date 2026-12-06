@@ -98,6 +98,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # The space screen after a match appears this many seconds after the
         # game's own match timer stops; the run ends this much earlier.
         "end_offset_seconds": 5.4,
+        # During a run the space screen must stay this long before it ends
+        # the run (the real one lasts ~5 s; this rules out short flashes).
+        "end_confirm_seconds": 2.0,
         # Seconds to add to the start (if the match starts a bit after the
         # loading screen disappears).
         "start_delay_seconds": 0.0,
@@ -156,8 +159,30 @@ def load_config(path: str | Path) -> dict[str, Any]:
     with path.open(encoding="utf-8") as fh:
         user = json.load(fh)
     cfg = _deep_merge(DEFAULT_CONFIG, user)
+    _upgrade(cfg, user)
     cfg["_path"] = str(path.resolve())
     return cfg
+
+
+def _has_color(probe: Any) -> bool:
+    if not isinstance(probe, dict):
+        return False
+    return probe.get("type") == "color" or any(_has_color(p) for p in probe.get("probes", []))
+
+
+def _upgrade(cfg: dict[str, Any], user: dict[str, Any]) -> None:
+    """Fix settings written for older versions."""
+    loading = (user.get("detection") or {}).get("loading")
+    if isinstance(loading, dict) and not _has_color(loading):
+        # Older configs read only the tip text, which also matches death /
+        # respawn screens. Add the space screen colour check in front of it.
+        own = {k: v for k, v in loading.items() if k != "probes"}
+        color = DEFAULT_CONFIG["detection"]["loading"]["probes"][0]
+        cfg["detection"]["loading"] = {"type": "all", "probes": [copy.deepcopy(color), own]}
+        logger.warning("config: detection.loading has no colour check (old config); added it. "
+                       "Remove detection.loading from your config to use the defaults.")
+    for old in ("loading_abort_seconds",):
+        cfg["detection"].pop(old, None)
 
 
 def save_config(cfg: dict[str, Any], path: str | Path) -> None:

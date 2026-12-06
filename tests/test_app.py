@@ -20,3 +20,18 @@ def test_score_filter_first_reading_must_be_small():
     assert f.feed(57, 100) is None
     f.reset()
     assert f.feed(0, 100) == 0
+
+
+def test_old_loading_config_gets_colour_check(tmp_path):
+    import json
+
+    from aimtrainer_overlay.config import load_config
+
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({"detection": {"loading": {
+        "type": "text_amount", "region": [0.1, 0.8, 0.7, 0.1], "min_words": 5}}}))
+    loading = load_config(path)["detection"]["loading"]
+    assert loading["type"] == "all"
+    assert loading["probes"][0]["type"] == "color"
+    assert loading["probes"][1]["type"] == "text_amount"
+    assert loading["probes"][1]["region"] == [0.1, 0.8, 0.7, 0.1]

@@ -170,6 +170,8 @@ Halo näyttää saman avaruusruudun ennen jokaista matsia ja jokaisen matsin jä
 - **Alku:** avaruusruutu katoaa.
 - **Loppu:** avaruusruutu ilmestyy uudelleen. Aika on avaruusruudun alku miinus `end_offset_seconds`, jolloin se osuu samaan kohtaan kuin pelin oma matsiaika.
 - Avaruusruutu tunnistetaan värin **ja** vinkkitekstin perusteella. Kuolinruutu tai muu teksti pelin aikana ei siksi enää käynnistä tai pysäytä kelloa.
+- Kesken runin avaruusruudun pitää näkyä vähintään `end_confirm_seconds` (oletus 2 s) ennen kuin run päättyy. Oikea ruutu näkyy noin 5 s. Lyhyemmät ruudut ohitetaan (Events: *ignored short space-like screen during run*). Aika pysähtyy silti siihen kohtaan, jossa ruutu ilmestyi.
+- Jos `config.json`:ssa on vanha `detection.loading` ilman värintunnistusta, ohjelma lisää värintunnistuksen automaattisesti ja varoittaa siitä terminaalissa.
 - Jos run päättyy alle 100 tappoon (esim. *End game* valikosta), se näytetään keskeytettynä (*Aborted*).
 - Matsin jälkeinen avaruusruutu ei aloita uutta runia. Jos käynnistät matsin heti uudelleen (*Restart match*), uusi run alkaa ensimmäisestä tapostasi, ja sen aika lasketaan avaruusruudun katoamisesta.
 

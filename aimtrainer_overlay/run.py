@@ -222,6 +222,7 @@ class GameStateMachine:
     # The space screen after a match appears this long after the game's own
     # match timer stops, so the run ends this much before it.
     end_offset: float = 5.4
+    end_confirm_seconds: float = 2.0
     # Same for the post-game "OPERATION / CHALLENGES" screen (a fallback for
     # when the space screen was missed).
     end_screen_offset: float = 11.5
@@ -316,12 +317,19 @@ class GameStateMachine:
         loading_ended_at = self._track_loading(s.loading, now)
         loading_appeared = self._loading_seen and not was_seen
 
-        if loading_appeared:
-            if run.state == RUNNING:
-                # The match is over: stop the clock where the game stopped it.
-                self._finish(self._loading_since - self.end_offset, "space screen", now)
-                self._post_game_loading = True
-            elif (run.state in (FINISHED, ABORTED) and self._ended_at is not None
+        # During a run the screen has to stay longer before it ends the run
+        # (the clock still stops where the screen first appeared).
+        end_by_loading = (run.state == RUNNING and self._loading_seen
+                          and self._loading_last is not None
+                          and self._loading_last - self._loading_since >= self.end_confirm_seconds)
+        if end_by_loading:
+            self._finish(self._loading_since - self.end_offset, "space screen", now)
+            self._post_game_loading = True
+            self._pending_start = None
+        elif loading_appeared and run.state == RUNNING:
+            self._log("space screen? (waiting to confirm)")
+        elif loading_appeared:
+            if (run.state in (FINISHED, ABORTED) and self._ended_at is not None
                   and now - self._ended_at <= self.restart_window
                   and not self._post_game_loading):
                 # This match's own space screen, after the run already ended
@@ -337,7 +345,9 @@ class GameStateMachine:
             self._pending_start = None
 
         if loading_ended_at is not None:
-            if self._post_game_loading:
+            if run.state == RUNNING:
+                self._log("ignored short space-like screen during run")
+            elif self._post_game_loading:
                 # The post-game screens follow; keep showing the result. A
                 # restarted match is recognised by its first kill.
                 self._post_game_loading = False

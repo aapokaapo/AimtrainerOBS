@@ -211,6 +211,8 @@ def test_space_screen_ends_run_with_end_offset():
     m.update(Signals(loading=False), 40.0)
     m.update(Signals(loading=True), 45.0)  # space screen after the match
     m.update(Signals(loading=True), 45.5)
+    assert m.run.state == RUNNING        # not confirmed yet
+    m.update(Signals(loading=True), 47.0)
     assert m.run.state == FINISHED
     assert m.run.elapsed(99.0) == 30.0   # 45 - 5 - 10
     # The space screen goes away and the post-game screens follow: the result stays.
@@ -260,6 +262,17 @@ def test_restart_straight_after_match_starts_on_first_kill():
     m.update(Signals(loading=False, new_kills=1), 70.0)
     assert m.run.state == RUNNING
     assert m.run.started_at == 45.0 and m.run.kills == 1
+
+
+def test_short_space_like_screen_during_run_is_ignored():
+    """A death / respawn screen that looks like the space screen for a moment."""
+    m = _machine()
+    _space(m, 0.0, 10.0)
+    m.update(Signals(loading=False, new_kills=1), 12.0)
+    _space(m, 20.0, 21.5)                    # 1.5 s: shorter than end_confirm_seconds
+    assert m.run.state == RUNNING and m.run.started_at == 10.0 and m.run.kills == 1
+    m.update(Signals(loading=False, new_kills=1), 30.0)
+    assert m.run.kills == 2
 
 
 def test_space_screen_flicker_does_not_end_run():
