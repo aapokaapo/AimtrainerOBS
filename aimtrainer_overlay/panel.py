@@ -72,8 +72,11 @@ def clean_patch(patch: dict[str, Any], current: dict[str, Any]) -> dict[str, Any
         server.pop("control_password")
     for key in ("host", "port"):
         server.pop(key, None)  # changing these needs a restart; set them in the file / env
-    if "gamertag" in patch and not isinstance(patch["gamertag"], str):
-        raise ValueError("gamertag must be text")
+    for key in ("gamertag", "compare_gamertag"):
+        if key in patch:
+            if not isinstance(patch[key], str):
+                raise ValueError(f"{key} must be text")
+            patch[key] = patch[key].strip()
     if "target_kills" in patch:
         patch["target_kills"] = int(patch["target_kills"])
         if not 1 <= patch["target_kills"] <= 1000:
@@ -258,6 +261,8 @@ def auth_middleware(get_password):
 def add_routes(app: web.Application, panel: Panel) -> None:
     loop_run = asyncio.get_event_loop
 
+    refreshes: set = set()
+
     async def blocking(fn, *args):
         return await loop_run().run_in_executor(None, fn, *args)
 
@@ -276,6 +281,12 @@ def add_routes(app: web.Application, panel: Panel) -> None:
             cfg = await blocking(panel.save, patch)
         except (ValueError, TypeError, KeyError) as exc:
             return web.json_response({"error": str(exc)}, status=400)
+        if {"gamertag", "compare_gamertag", "api_base_url"} & patch.keys():
+            # Fetch the new PB / comparison run in the background.
+            from .app import fetch_references
+            task = asyncio.create_task(fetch_references(panel.overlay))
+            refreshes.add(task)
+            task.add_done_callback(refreshes.discard)
         return web.json_response({"config": public_config(cfg), "regions": panel.regions()})
 
     async def put_regions(request: web.Request) -> web.Response:
@@ -308,6 +319,22 @@ def add_routes(app: web.Application, panel: Panel) -> None:
         except Exception as exc:
             return web.json_response({"error": str(exc)}, status=502)
 
+    async def leaderboard(_: web.Request) -> web.Response:
+        """The website's leaderboard, for picking the player to compare against."""
+        import aiohttp
+
+        base = panel.overlay.cfg["api_base_url"].rstrip("/")
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as http:
+                async with http.get(f"{base}/api/leaderboard") as resp:
+                    resp.raise_for_status()
+                    rows = await resp.json()
+        except Exception as exc:
+            return web.json_response({"error": str(exc)}, status=502)
+        return web.json_response({"players": [
+            {"rank": r.get("rank"), "gamertag": r.get("gamertag"),
+             "seconds": r.get("duration_seconds")} for r in rows if r.get("gamertag")]})
+
     async def defaults(_: web.Request) -> web.Response:
         return web.json_response({"regions": {n: _get(DEFAULT_CONFIG, p) for n, p in REGIONS.items()}})
 
@@ -315,6 +342,7 @@ def add_routes(app: web.Application, panel: Panel) -> None:
     app.router.add_put("/api/config", put_config)
     app.router.add_put("/api/regions", put_regions)
     app.router.add_get("/api/defaults", defaults)
+    app.router.add_get("/api/leaderboard", leaderboard)
     app.router.add_get("/api/frame.jpg", frame)
     app.router.add_get("/api/inspect", inspect)
     app.router.add_get("/api/obs-sources", obs_sources)

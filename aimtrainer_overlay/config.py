@@ -19,6 +19,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "api_base_url": "https://aimtrainer.aapokaapostats.site",
     # Refresh the personal best this often (the website syncs every ~5 min).
     "pb_refresh_seconds": 300,
+    # Compare against this player instead of the leaderboard #1 (the "WR"
+    # chip and marker). Empty = the current #1.
+    "compare_gamertag": "",
     "target_kills": 100,
     # Local web server that OBS loads the overlay from.
     "server": {"host": "127.0.0.1", "port": 8765},

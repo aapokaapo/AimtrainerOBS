@@ -92,3 +92,48 @@ def test_frame_and_inspect_without_frames(tmp_path):
             assert (await client.get("/api/frame.jpg")).status == 204
             assert "error" in await (await client.get("/api/inspect")).json()
     run(go())
+
+
+def test_compare_against_another_player(tmp_path):
+    """The WR chip can race any player instead of the leaderboard #1."""
+    from aiohttp import web
+
+    from aimtrainer_overlay.app import fetch_references
+
+    seen = []
+
+    async def best(request):
+        seen.append(request.path)
+        tag = request.match_info.get("tag", "TopGuy")
+        return web.json_response({"gamertag": tag, "best": {"duration_seconds": 240.0, "kills": 100}})
+
+    async def board(_):
+        return web.json_response([{"rank": 1, "gamertag": "TopGuy", "duration_seconds": 200.0},
+                                  {"rank": 7, "gamertag": "Friend", "duration_seconds": 240.0}])
+
+    site = web.Application()
+    site.router.add_get("/api/records/best", best)
+    site.router.add_get("/api/players/{tag}/best", best)
+    site.router.add_get("/api/leaderboard", board)
+
+    async def go():
+        async with TestServer(site) as srv:
+            base = str(srv.make_url("")).rstrip("/")
+            client, path, overlay = _client(tmp_path, {"api_base_url": base})
+            async with client:
+                await fetch_references(overlay)
+                assert seen[-1] == "/api/records/best"
+                assert overlay.snapshot()["record_label"] == "WR"
+
+                players = (await (await client.get("/api/leaderboard")).json())["players"]
+                assert [p["gamertag"] for p in players] == ["TopGuy", "Friend"]
+
+                r = await client.put("/api/config", json={"compare_gamertag": " Friend "})
+                assert r.status == 200
+                await fetch_references(overlay)
+                assert seen[-1] == "/api/players/Friend/best"
+                snap = overlay.snapshot()
+                assert snap["record_label"] == "Friend"
+                assert snap["record"]["gamertag"] == "Friend"
+            assert json.loads(path.read_text())["compare_gamertag"] == "Friend"
+    run(go())

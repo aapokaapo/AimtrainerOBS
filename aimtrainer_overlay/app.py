@@ -138,6 +138,9 @@ class Overlay:
         with self.lock:
             data = self.run.snapshot(time.monotonic(), self.pb, self.record)
             data["gamertag"] = self.cfg.get("gamertag") or None
+            rival = (self.cfg.get("compare_gamertag") or "").strip()
+            data["compare_gamertag"] = rival or None
+            data["record_label"] = rival or "WR"
             data["events"] = list(self.machine.events[-15:])
             data["score_raw"] = self.last_score_raw
             data["score_locked"] = self.run.score_locked
@@ -417,7 +420,10 @@ async def fetch_references(overlay: Overlay) -> None:
     timeout = aiohttp.ClientTimeout(total=15)
     errors = []
     async with aiohttp.ClientSession(timeout=timeout) as http:
-        targets = [("record", f"{base}/api/records/best")]
+        rival = (cfg.get("compare_gamertag") or "").strip()
+        record_url = (f"{base}/api/players/{quote(rival)}/best" if rival
+                      else f"{base}/api/records/best")
+        targets = [("record", record_url)]
         if cfg.get("gamertag"):
             targets.append(("pb", f"{base}/api/players/{quote(cfg['gamertag'])}/best"))
         for attr, url in targets:

@@ -12,7 +12,8 @@ Overlay lukee pelikuvaa ruudulta ja tekee seuraavat asiat:
   - **valkoinen**: hitaampi kuin PB
 
   PB- ja WR-laatat näyttävät eron tapot/min-lukuna: ▲ vihreä (PB) tai kultainen (WR) = nopeampi, ▼ valkoinen = hitaampi.
-- näyttää **yhdessä edistymispalkissa** nykyisen runin sekä sen, missä **PB** ja **WR** olivat samalla ajanhetkellä. PB ja #1 haetaan [leaderboard-sivun](https://aimtrainer.aapokaapostats.site) API:sta.
+- näyttää **yhdessä edistymispalkissa** nykyisen runin sekä sen, missä **PB** ja **WR** olivat samalla ajanhetkellä. Palkki on samaa väriä kuin tahti (valkoinen / vihreä / kultainen), PB-merkki on vihreä ja WR-merkki kultainen. PB ja #1 haetaan [leaderboard-sivun](https://aimtrainer.aapokaapostats.site) API:sta.
+- WR:n tilalle voi valita **minkä tahansa toisen pelaajan**: Control panel → Settings → *Compare against* (lista tulee leaderboardilta, tyhjä = nykyinen #1). Laatta ja merkki näyttävät silloin pelaajan nimen.
 
 ![overlay](docs/overlay.png)
 

@@ -97,7 +97,7 @@
         <dt>Projected</dt><dd id="proj">–</dd>
         <dt>HUD score</dt><dd id="score">–</dd>
         <dt>PB</dt><dd id="pb">–</dd>
-        <dt>Current #1</dt><dd id="wr">–</dd>
+        <dt id="wr-label">Current #1</dt><dd id="wr">–</dd>
       </dl>
     </div>
     <div class="card">
@@ -125,6 +125,10 @@
       <h2>Player</h2>
       <label><span>Gamertag (exactly as in the killfeed)</span><input name="gamertag"></label>
       <label><span>Kills to win</span><input name="target_kills" type="number" min="1" max="1000"></label>
+      <label><span>Compare against (the WR chip and marker)</span>
+        <input name="compare_gamertag" list="players" placeholder="empty = current #1 (WR)"></label>
+      <datalist id="players"></datalist>
+      <p class="hint" id="players-msg" style="margin-top:0">Leave empty to race the world record, or pick any player from the leaderboard.</p>
       <label><span>Leaderboard website</span><input name="api_base_url"></label>
     </div>
     <div class="card">
@@ -238,7 +242,9 @@ function render(s) {
   $("proj").textContent = fmt(s.projected_seconds);
   $("score").textContent = (s.score_raw ?? "–") + (s.score_locked ? "  · kills counted from the HUD score" : "  · kills counted from the killfeed");
   $("pb").textContent = s.pb ? fmt(s.pb.seconds) + "  (" + s.pb.kills_per_minute + " /min)" : (s.gamertag ? "–" : "– (set your gamertag in Settings)");
-  $("wr").textContent = s.record ? fmt(s.record.seconds) + "  " + s.record.gamertag : "–";
+  $("wr-label").textContent = s.compare_gamertag ? "Compare: " + s.compare_gamertag : "Current #1";
+  $("wr").textContent = s.record ? fmt(s.record.seconds) + "  " + s.record.gamertag + "  (" + s.record.kills_per_minute + " /min)"
+    : (s.compare_gamertag ? "– (no runs found for this player)" : "–");
   $("feed").textContent = (s.killfeed || []).join("\n");
   $("events").textContent = (s.events || []).slice().reverse().join("\n");
   $("err").textContent = [s.watcher_error && "Screen: " + s.watcher_error, s.api_error && "Leaderboard: " + s.api_error].filter(Boolean).join("\n");
@@ -266,6 +272,14 @@ async function loadConfig() {
       el.value = v ?? "";
     }
   } catch (e) { $("saved").innerHTML = `<span class="err">${e.message}</span>`; }
+  loadPlayers();
+}
+async function loadPlayers() {
+  try {
+    const { players } = await api("/api/leaderboard");
+    $("players").innerHTML = players.map(p =>
+      `<option value="${esc(p.gamertag)}">#${p.rank}  ${fmt(p.seconds)}</option>`).join("");
+  } catch (e) { $("players-msg").textContent = "Could not load the leaderboard: " + e.message; }
 }
 $("form").onsubmit = async ev => {
   ev.preventDefault();

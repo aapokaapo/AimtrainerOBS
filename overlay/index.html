@@ -86,7 +86,7 @@
           box-shadow: 0 0 14px color-mix(in srgb, var(--pace) 50%, transparent);
           transition: width 0.15s linear, background 0.3s; }
   .panel:not(.wr-pace):not(.pb-pace):not(.slow-pace) .fill {
-          background: linear-gradient(90deg, rgba(62,230,193,0.55), var(--run)); }
+          background: linear-gradient(90deg, rgba(244,246,251,0.45), var(--neutral)); }
   .fill-count { position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
                 font-size: 13px; font-weight: 800; color: #0b0d14; }
   .marker { position: absolute; top: -9px; bottom: -9px; width: 0; transition: left 0.15s linear; }
@@ -94,8 +94,9 @@
                     background: var(--c); box-shadow: 0 0 6px var(--c); }
   .marker .tag { position: absolute; bottom: 100%; transform: translateX(-50%); margin-bottom: 2px;
                  font-size: 11px; font-weight: 800; white-space: nowrap; color: var(--c); }
-  .marker.pb { --c: var(--pb); }
-  .marker.wr { --c: var(--wr); }
+  /* Markers use the pace colours: PB green, WR gold. */
+  .marker.pb { --c: var(--faster); }
+  .marker.wr { --c: var(--record); }
   .marker.wr .tag { bottom: auto; top: 100%; margin: 2px 0 0; }
   .marker.hidden { display: none; }
   .foot { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 20px; }
@@ -130,7 +131,7 @@
   </div>
   <div class="foot">
     <span><span data-i18n="projected">Projected</span> <b id="projected">–</b></span>
-    <span>PB <b id="l-pb">–</b> · WR <b id="l-wr">–</b></span>
+    <span>PB <b id="l-pb">–</b> · <span id="l-wr-name">WR</span> <b id="l-wr">–</b></span>
   </div>
   <div class="offline" id="offline">Overlay server not reachable – is AimtrainerOBS running?</div>
 </div>
@@ -194,6 +195,10 @@ function render(s) {
   const kpm = active && s.kills > 0 ? s.kills_per_minute : null;
   $("kpm").textContent = kpm != null ? kpm.toFixed(1) : "–";
   const vsPb = chip("c-pb", s.pb, kpm, active);
+  const rival = s.record_label || "WR";
+  const shortRival = rival.length > 10 ? rival.slice(0, 9) + "…" : rival;
+  $("c-wr").querySelector(".who").textContent = shortRival;
+  $("l-wr-name").textContent = rival === "WR" ? "WR" : shortRival;
   const vsWr = chip("c-wr", s.record, kpm, active);
   panel.classList.remove("wr-pace", "pb-pace", "slow-pace");
   if (kpm != null) {
@@ -207,11 +212,11 @@ function render(s) {
   $("target").textContent = target;
   $("fill").style.width = (s.progress * 100).toFixed(2) + "%";
   placeMarker($("m-pb"), $("m-pb-tag"), active ? s.pb : null, "PB");
-  placeMarker($("m-wr"), $("m-wr-tag"), active ? s.record : null, "WR");
+  placeMarker($("m-wr"), $("m-wr-tag"), active ? s.record : null, shortRival);
 
   $("projected").textContent = fmt(s.projected_seconds);
   $("l-pb").textContent = s.pb ? fmt(s.pb.seconds) : "–";
-  $("l-wr").textContent = s.record ? fmt(s.record.seconds) + (s.record.gamertag ? " (" + s.record.gamertag + ")" : "") : "–";
+  $("l-wr").textContent = s.record ? fmt(s.record.seconds) + (s.record.gamertag && !s.compare_gamertag ? " (" + s.record.gamertag + ")" : "") : "–";
 
   const status = $("status");
   const newPb = s.state === "finished" && s.kills >= target && (!s.pb || s.elapsed < s.pb.seconds);
