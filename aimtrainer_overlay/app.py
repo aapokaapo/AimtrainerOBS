@@ -134,6 +134,11 @@ class ScreenWatcher(threading.Thread):
         cap = cfg["capture"]
         if cap.get("tesseract_cmd"):
             pytesseract.pytesseract.tesseract_cmd = cap["tesseract_cmd"]
+        problem = vision.tesseract_problem()
+        if problem:
+            logger.error("Screen reading not started: %s", problem.splitlines()[0])
+            self.overlay.watcher_error = problem.splitlines()[0] + " See the terminal for install help."
+            return
 
         kf = cfg["killfeed"]
         tracker = KillfeedTracker(
@@ -159,12 +164,23 @@ class ScreenWatcher(threading.Thread):
         frame_time = 1.0 / max(1.0, float(cap["fps"]))
         slow_every = 3  # probes that need not run on every frame
         frame_no = 0
+        last_error: Optional[str] = None
+        black_frames = 0
 
         while not self._stop_event.is_set():
             t0 = time.monotonic()
             try:
                 frame = grabber.grab()
                 now = time.monotonic()
+                # A capture that only returns black frames usually means the
+                # desktop does not allow it (e.g. a Wayland session).
+                black_frames = black_frames + 1 if int(frame.max()) < 8 else 0
+                if black_frames == 30:
+                    msg = ("Screen capture returns only black frames. On Linux this usually "
+                           "means a Wayland session: log in with an X11 session (e.g. "
+                           "'GNOME on Xorg') or run the game in a window on an X11 desktop.")
+                    logger.error(msg)
+                    self.overlay.watcher_error = msg
                 lines = vision.killfeed_lines(frame, kf)
                 with self.overlay.lock:
                     running = self.overlay.run.state == "running"
@@ -194,11 +210,16 @@ class ScreenWatcher(threading.Thread):
                 with self.overlay.lock:
                     self.overlay.machine.update(signals, now)
                     self.overlay.last_lines = [l.text for l in lines]
-                self.overlay.watcher_error = None
+                if black_frames < 30:
+                    self.overlay.watcher_error = None
+                last_error = None
                 if self.debug and (lines or new_kills):
                     logger.debug("killfeed=%s new_kills=%s", [l.text for l in lines], new_kills)
             except Exception as exc:
-                logger.exception("Frame processing failed")
+                # Log the full traceback once per distinct error, not every frame.
+                if str(exc) != last_error:
+                    logger.exception("Frame processing failed (repeats are not logged)")
+                    last_error = str(exc)
                 self.overlay.watcher_error = str(exc)
                 time.sleep(1.0)
             frame_no += 1

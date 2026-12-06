@@ -36,6 +36,16 @@ def main() -> None:
 
         pytesseract.pytesseract.tesseract_cmd = cfg["capture"]["tesseract_cmd"]
 
+    if not (args.command == "run" and args.no_watch):
+        from .vision import tesseract_problem
+
+        problem = tesseract_problem()
+        if problem:
+            if args.command in ("calibrate", "test"):
+                raise SystemExit(problem)
+            print("\n" + problem + "\n\nStarting without screen reading; the overlay and "
+                  "control panel still work.\n")
+
     if args.command == "calibrate":
         from .calibrate import calibrate
 

@@ -34,6 +34,28 @@ pip install -r requirements.txt
    - `"gamertag"`: oma gamertagisi täsmälleen niin kuin se näkyy killfeedissä
    - `"capture": {"tesseract_cmd": "C:/Program Files/Tesseract-OCR/tesseract.exe"}`, jos Tesseract ei ole PATHissa
 
+## Asennus (Linux)
+
+Tesseract on erillinen ohjelma. Pelkkä `pip install pytesseract` ei riitä.
+
+Fedora:
+
+```bash
+sudo dnf install tesseract tesseract-langpack-eng
+```
+
+Ubuntu/Debian:
+
+```bash
+sudo apt install tesseract-ocr
+```
+
+Tarkista asennus komennolla `tesseract --version`. Asenna Python-riippuvuudet kuten yllä
+(`source .venv/bin/activate`).
+
+**Wayland:** ruudunkaappaus (`mss`) toimii vain X11:ssä. Wayland-istunnossa se palauttaa mustaa kuvaa,
+jolloin ohjauspaneeli näyttää siitä varoituksen. Kirjaudu tällöin X11-istuntoon (esim. *GNOME on Xorg*).
+
 ## Käynnistys
 
 ```bash

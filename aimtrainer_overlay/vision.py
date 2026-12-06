@@ -18,6 +18,27 @@ logger = logging.getLogger(__name__)
 Region = Sequence[float]  # [x, y, w, h] as fractions of the frame
 
 
+TESSERACT_INSTALL_HELP = """Tesseract OCR is not installed (or not found).
+pytesseract is only a wrapper: the 'tesseract' program must be installed separately.
+  Fedora:         sudo dnf install tesseract tesseract-langpack-eng
+  Ubuntu/Debian:  sudo apt install tesseract-ocr
+  Arch:           sudo pacman -S tesseract tesseract-data-eng
+  Windows:        https://github.com/UB-Mannheim/tesseract/wiki
+                  and set "capture": {"tesseract_cmd": "C:/Program Files/Tesseract-OCR/tesseract.exe"}
+Check with:  tesseract --version"""
+
+
+def tesseract_problem() -> Optional[str]:
+    """``None`` if Tesseract works, otherwise a message telling how to fix it."""
+    try:
+        pytesseract.get_tesseract_version()
+    except pytesseract.TesseractNotFoundError:
+        return TESSERACT_INSTALL_HELP
+    except Exception as exc:  # e.g. broken install
+        return f"Tesseract does not run: {exc}\n\n{TESSERACT_INSTALL_HELP}"
+    return None
+
+
 def crop(frame: np.ndarray, region: Region) -> np.ndarray:
     h, w = frame.shape[:2]
     x0 = int(round(region[0] * w))
