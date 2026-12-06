@@ -68,7 +68,13 @@ class ScoreFilter:
             self._run_count += 1
         elif value is not None:
             self._run_value, self._run_count = value, 1
+        raw = value
         value = self.stable.feed(value)
+        # The usual case, one more kill, needs one reading less: the final
+        # kill may be on screen only for a moment before the match ends.
+        if (value is None and raw is not None and self.last is not None
+                and raw == self.last + 1 and self.needed > 2 and self._run_count >= 2):
+            value = raw
         if value is None or not 0 <= value <= target:
             return None
         plausible = (value <= self.max_jump if self.last is None

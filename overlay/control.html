@@ -154,8 +154,9 @@
         <option value="auto">auto (PaddleOCR if installed)</option>
         <option value="paddle">PaddleOCR</option><option value="tesseract">Tesseract</option></select></label>
       <label><span>PaddleOCR runs on</span><select name="ocr.runtime">
-        <option value="auto">auto (NPU if available)</option>
-        <option value="npu">NPU (Rockchip RK3588)</option><option value="cpu">CPU</option></select></label>
+        <option value="auto">auto (NPU, then GPU, then CPU)</option>
+        <option value="npu">NPU (Rockchip RK3588)</option>
+        <option value="gpu">GPU (NVIDIA, onnxruntime-gpu)</option><option value="cpu">CPU</option></select></label>
     </div>
     <div class="card">
       <h2>Timing</h2>

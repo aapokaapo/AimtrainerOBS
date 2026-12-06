@@ -49,8 +49,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     # Text recognition. "auto": PaddleOCR if its models are installed
     # (python tools/fetch_models.py), otherwise Tesseract. "paddle" runs on
-    # the Rockchip NPU when .rknn models and the NPU are available
-    # ("runtime": "auto" / "npu" / "cpu").
+    # the Rockchip NPU when .rknn models and the NPU are available, or on an
+    # NVIDIA GPU with onnxruntime-gpu ("runtime": "auto" / "npu" / "gpu" / "cpu").
     "ocr": {"engine": "auto", "runtime": "auto", "model_dir": None, "threads": 0},
     "killfeed": {
         # Halo Infinite killfeed: left side, newest line at ~61 % of the

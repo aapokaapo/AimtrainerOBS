@@ -49,3 +49,10 @@ def test_old_loading_config_gets_colour_check(tmp_path):
     assert loading["probes"][0]["type"] == "color"
     assert loading["probes"][1]["type"] == "text_amount"
     assert loading["probes"][1]["region"] == [0.1, 0.8, 0.7, 0.1]
+
+
+def test_score_filter_accepts_one_more_kill_sooner():
+    f = ScoreFilter(needed=3)
+    assert feed(f, [4, 4, 4]) == [None, None, 4]
+    assert feed(f, [5, 5]) == [None, 5]        # +1: two readings are enough
+    assert feed(f, [7, 7, 7]) == [None, None, 7]  # bigger steps still need three

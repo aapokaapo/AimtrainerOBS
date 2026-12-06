@@ -42,3 +42,10 @@ def test_config_selects_engine():
     assert isinstance(ocr.engine_from_config({"ocr": {"engine": "tesseract"}}), ocr.TesseractEngine)
     assert isinstance(ocr.engine_from_config({"ocr": {"engine": "paddle", "runtime": "cpu"}}),
                       ocr.PaddleEngine)
+
+
+def test_gpu_runtime_without_gpu_support_fails_clearly(monkeypatch):
+    monkeypatch.setattr(ocr, "gpu_providers", lambda: [])
+    with pytest.raises(RuntimeError, match="onnxruntime-gpu"):
+        ocr.PaddleEngine.load(runtime="gpu")
+    assert ocr.PaddleEngine.load(runtime="auto").runtime == "cpu"

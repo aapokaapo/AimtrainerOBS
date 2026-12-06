@@ -39,15 +39,37 @@ DEFAULT_MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
 _RUN_LOCK = threading.Lock()  # one model run at a time (the NPU runtime is not thread-safe)
 
 
+GPU_PROVIDERS = ("CUDAExecutionProvider", "DmlExecutionProvider")  # NVIDIA, DirectML (Windows)
+
+
+def gpu_providers() -> list[str]:
+    """GPU backends of the installed onnxruntime (onnxruntime-gpu / -directml)."""
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        return []
+    return [p for p in GPU_PROVIDERS if p in ort.get_available_providers()]
+
+
 class OnnxRunner:
     def __init__(self, path: Path, mean: Sequence[float], std: Sequence[float],
-                 threads: int = 0) -> None:
+                 threads: int = 0, gpu: bool = False) -> None:
         import onnxruntime as ort
 
         opts = ort.SessionOptions()
         if threads:
             opts.intra_op_num_threads = threads
-        self.session = ort.InferenceSession(str(path), opts, providers=["CPUExecutionProvider"])
+        providers = ["CPUExecutionProvider"]
+        if gpu:
+            if hasattr(ort, "preload_dlls"):
+                try:  # CUDA / cuDNN installed as pip packages (onnxruntime-gpu[cuda,cudnn])
+                    ort.preload_dlls()
+                except Exception:
+                    pass
+            providers = gpu_providers()[:1] + providers
+        self.session = ort.InferenceSession(str(path), opts, providers=providers)
+        # onnxruntime falls back to the CPU when the GPU libraries are missing.
+        self.on_gpu = any(p in GPU_PROVIDERS for p in self.session.get_providers())
         self.input = self.session.get_inputs()[0].name
         self.mean = np.array(mean, np.float32) * 255
         self.std = np.array(std, np.float32) * 255
@@ -157,7 +179,7 @@ class PaddleEngine(OcrEngine):
         self.rec = rec
         self.chars = chars
         self.min_score = min_score
-        self.runtime = "npu" if isinstance(det, RknnRunner) else "cpu"
+        self.runtime = "npu" if isinstance(det, RknnRunner) else "cpu"  # set again by load()
 
     @classmethod
     def load(cls, model_dir: Optional[Path] = None, runtime: str = "auto",
@@ -179,10 +201,21 @@ class PaddleEngine(OcrEngine):
             except Exception as exc:
                 if runtime == "npu":
                     raise
-                logger.warning("NPU not usable (%s); using the CPU", exc)
-        engine = cls(OnnxRunner(det_onnx, DET_MEAN, DET_STD, threads),
-                     OnnxRunner(rec_onnx, REC_MEAN, REC_STD, threads), chars)
-        logger.info("OCR: PaddleOCR on the CPU (onnxruntime)")
+                logger.warning("NPU not usable (%s); trying the GPU / CPU", exc)
+        want_gpu = runtime in ("gpu", "cuda") or (runtime == "auto" and bool(gpu_providers()))
+        if runtime in ("gpu", "cuda") and not gpu_providers():
+            raise RuntimeError("ocr.runtime is 'gpu' but onnxruntime has no GPU support: "
+                               "pip install onnxruntime-gpu[cuda,cudnn]")
+        det = OnnxRunner(det_onnx, DET_MEAN, DET_STD, threads, gpu=want_gpu)
+        rec = OnnxRunner(rec_onnx, REC_MEAN, REC_STD, threads, gpu=want_gpu)
+        engine = cls(det, rec, chars)
+        if want_gpu and not (det.on_gpu and rec.on_gpu):
+            if runtime in ("gpu", "cuda"):
+                raise RuntimeError("The GPU could not be used (CUDA / cuDNN libraries missing?): "
+                                   "pip install onnxruntime-gpu[cuda,cudnn]")
+            logger.warning("GPU not usable (CUDA / cuDNN libraries missing?); using the CPU")
+        engine.runtime = "gpu" if det.on_gpu and rec.on_gpu else "cpu"
+        logger.info("OCR: PaddleOCR on the %s (onnxruntime)", engine.runtime.upper())
         return engine
 
     # -- detection -----------------------------------------------------------

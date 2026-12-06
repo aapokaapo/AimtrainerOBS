@@ -162,6 +162,37 @@ python -m aimtrainer_overlay obs-sources
 Käytä kaappauslähdettä, älä sceneä: muuten overlay lukisi myös itsensä.
 Kuvaa haetaan vain OBS:n ollessa käynnissä. Jos OBS suljetaan, overlay yhdistää uudelleen automaattisesti.
 
+### NVIDIA-näytönohjain (esim. RTX 4070)
+
+PaddleOCR voi käyttää NVIDIA-näytönohjainta pelin aikana. Mallit ovat pieniä (noin 13 Mt), joten
+yksi kuva vie näytönohjaimelta muutaman millisekunnin. Vaikutus pelin FPS:ään on mitätön,
+ja prosessori jää kokonaan pelille.
+
+1. NVIDIA-ajuri on asennettuna. Fedorassa ajuri tulee RPM Fusionin `akmod-nvidia`-paketista. Erillistä CUDA-asennusta ei tarvita.
+2. Vaihda virtuaaliympäristössä onnxruntime GPU-versioon. Se tuo CUDA- ja cuDNN-kirjastot pip-paketteina:
+
+```bash
+pip uninstall -y onnxruntime
+```
+
+```bash
+pip install "onnxruntime-gpu[cuda,cudnn]"
+```
+
+3. Ohjauspaneelissa *Settings → PaddleOCR runs on* on `auto` tai `GPU`. Oikeassa yläkulmassa pitää
+   lukea `paddle (gpu)`.
+
+Jos pip ei löydä onnxruntimea, Python-versiosi on luultavasti liian uusi: onnxruntimesta ei
+välttämättä ole vielä paketteja Python 3.15:lle. Tee silloin virtuaaliympäristö Python 3.12:lla:
+
+```bash
+sudo dnf install python3.12
+```
+
+```bash
+python3.12 -m venv .venv
+```
+
 ## Käynnistys
 
 ```bash
