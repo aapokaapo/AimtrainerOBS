@@ -216,6 +216,13 @@ class GameStateMachine:
     confirm_seconds: float = 0.5
     lost_timeout: float = 20.0
     idle_timeout: float = 90.0
+    # With the space screen probe the run ends on that screen; the idle
+    # abort is only a last resort then (e.g. the game was closed).
+    idle_timeout_with_space: float = 600.0
+    # The HUD score counts the kills while it is being read; when no reading
+    # has been accepted for this long, killfeed kills count again.
+    score_stale_seconds: float = 15.0
+    _score_at: Optional[float] = None
     result_hold: float = 30.0
     end_missing_tolerance: int = 3
     start_delay: float = 0.0
@@ -391,10 +398,16 @@ class GameStateMachine:
                 if not run.score_locked:
                     self._log("counting kills from the HUD score")
                 run.score_locked = True
+                self._score_at = now
                 run.set_kills(s.score, now)
-            elif not run.score_locked:
-                for _ in range(s.new_kills):
-                    run.add_kill(now)
+            else:
+                if (run.score_locked and self._score_at is not None
+                        and now - self._score_at >= self.score_stale_seconds):
+                    run.score_locked = False
+                    self._log("HUD score not read: counting kills from the killfeed")
+                if not run.score_locked:
+                    for _ in range(s.new_kills):
+                        run.add_kill(now)
 
             if run.state == RUNNING:
                 reached = run.target_reached_at
@@ -411,7 +424,9 @@ class GameStateMachine:
                     self._log("abort (HUD lost)")
                 elif s.in_game is None:
                     last = run.kill_times[-1] if run.kill_times else run.started_at
-                    if last is not None and now - last >= self.idle_timeout:
+                    timeout = (self.idle_timeout if s.loading is None
+                               else self.idle_timeout_with_space)
+                    if last is not None and now - last >= timeout:
                         run.abort(last)
                         self._log("abort (no kills)")
             else:

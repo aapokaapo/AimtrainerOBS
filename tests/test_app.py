@@ -15,6 +15,20 @@ def test_score_filter_needs_repeats_and_rejects_misreads():
     assert feed(f, [3, 3, None]) == [None, 3, None]
 
 
+def test_score_filter_recovers_from_an_accepted_misread():
+    f = ScoreFilter(needed=2, max_jump=10, trust_after=5)
+    assert feed(f, [5, 5]) == [None, 5]
+    assert feed(f, [15, 15]) == [None, 15]           # misread "5" as "15", accepted
+    assert feed(f, [6, 6, 6, 6]) == [None, None, None, None]
+    assert f.feed(6, 100) == 6                       # read 5 times in a row: trusted
+    assert feed(f, [7, 7]) == [None, 7]
+
+
+def test_score_filter_trusts_a_steady_reading_when_started_mid_run():
+    f = ScoreFilter(needed=2, max_jump=10, trust_after=4)
+    assert feed(f, [40, 40, 40, 40]) == [None, None, None, 40]
+
+
 def test_score_filter_first_reading_must_be_small():
     f = ScoreFilter(needed=1)
     assert f.feed(57, 100) is None

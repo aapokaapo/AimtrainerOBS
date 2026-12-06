@@ -32,6 +32,8 @@
   <dt>Time</dt><dd id="elapsed">–</dd>
   <dt>Kills</dt><dd id="kills">–</dd>
   <dt>Kills/min (recent)</dt><dd id="kpm">–</dd>
+  <dt>HUD score (raw / used)</dt><dd id="score">–</dd>
+  <dt>Reading speed</dt><dd id="fps">–</dd>
   <dt>Projected</dt><dd id="proj">–</dd>
   <dt>PB</dt><dd id="pb">–</dd>
   <dt>Current #1</dt><dd id="wr">–</dd>
@@ -49,6 +51,8 @@ function render(s) {
   $("elapsed").textContent = fmt(s.elapsed);
   $("kills").textContent = s.kills + " / " + s.target_kills;
   $("kpm").textContent = (s.kills_per_minute ?? "–") + " (" + (s.recent_kills_per_minute ?? "–") + ")";
+  $("score").textContent = (s.score_raw ?? "–") + (s.score_locked ? "  (kills from HUD score)" : "  (kills from killfeed)");
+  $("fps").textContent = s.fps == null ? "–" : s.fps + " frames/s" + (s.fps < 2 ? "  – slow, kills may lag" : "");
   $("proj").textContent = fmt(s.projected_seconds);
   $("pb").textContent = s.pb ? fmt(s.pb.seconds) + "  (" + s.pb.kills_per_minute + " /min)" : "– " + (s.gamertag ? "" : "(set gamertag in config.json)");
   $("wr").textContent = s.record ? fmt(s.record.seconds) + "  " + s.record.gamertag : "–";

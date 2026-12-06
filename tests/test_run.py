@@ -295,3 +295,25 @@ def test_hud_score_takes_over_from_killfeed():
     assert m.run.kills == 1
     m.update(Signals(score=2), 4.0)
     assert m.run.kills == 2
+
+
+def test_killfeed_takes_over_when_hud_score_is_not_read():
+    m = _machine(score_stale_seconds=15)
+    m.update(Signals(start=True), 0.0)
+    m.update(Signals(score=1), 1.0)
+    m.update(Signals(new_kills=1), 5.0)      # score still fresh: killfeed ignored
+    assert m.run.kills == 1
+    m.update(Signals(new_kills=1), 17.0)     # no score for 16 s: killfeed counts
+    assert m.run.kills == 2 and not m.run.score_locked
+    m.update(Signals(score=2), 18.0)
+    assert m.run.kills == 2 and m.run.score_locked
+
+
+def test_no_idle_abort_with_space_screen_probe():
+    m = _machine(idle_timeout=90, idle_timeout_with_space=600)
+    _space(m, 0.0, 10.0)
+    m.update(Signals(loading=False, new_kills=1), 20.0)
+    m.update(Signals(loading=False), 200.0)  # long gap without kills
+    assert m.run.state == RUNNING
+    m.update(Signals(loading=False), 621.0)
+    assert m.run.state == ABORTED

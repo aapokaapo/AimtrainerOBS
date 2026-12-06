@@ -46,26 +46,35 @@ class ScoreFilter:
 
     A reading must repeat a few frames in a row, may not go down and may
     not jump by more than ``max_jump`` (a misread "34" as "3" or "341" is
-    rejected).
+    rejected). A value that breaks those rules but is read the same way for
+    ``trust_after`` frames in a row is accepted anyway: then the earlier
+    reading was the misread, and the filter must not get stuck on it.
     """
 
-    def __init__(self, needed: int = 3, max_jump: int = 10) -> None:
-        self.stable = StableValue(needed)
+    def __init__(self, needed: int = 3, max_jump: int = 10, trust_after: int = 8) -> None:
+        self.needed = needed
         self.max_jump = max_jump
-        self.last: Optional[int] = None
+        self.trust_after = trust_after
+        self.reset()
 
     def reset(self) -> None:
-        self.stable = StableValue(self.stable.needed)
-        self.last = None
+        self.stable = StableValue(self.needed)
+        self.last: Optional[int] = None
+        self._run_value: Optional[int] = None
+        self._run_count = 0
 
     def feed(self, value: Optional[int], target: int) -> Optional[int]:
+        if value is not None and value == self._run_value:
+            self._run_count += 1
+        elif value is not None:
+            self._run_value, self._run_count = value, 1
         value = self.stable.feed(value)
         if value is None or not 0 <= value <= target:
             return None
-        if self.last is not None and not self.last <= value <= self.last + self.max_jump:
+        plausible = (value <= self.max_jump if self.last is None
+                     else self.last <= value <= self.last + self.max_jump)
+        if not plausible and self._run_count < self.trust_after:
             return None
-        if self.last is None and value > self.max_jump:
-            return None  # a run starts from zero
         self.last = value
         return value
 
@@ -102,12 +111,17 @@ class Overlay:
         self.api_error: Optional[str] = None
         self.watcher_error: Optional[str] = None
         self.last_lines: list[str] = []
+        self.last_score_raw: Optional[int] = None
+        self.fps: Optional[float] = None  # frames actually processed per second
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
             data = self.run.snapshot(time.monotonic(), self.pb, self.record)
             data["gamertag"] = self.cfg.get("gamertag") or None
-            data["events"] = list(self.machine.events[-5:])
+            data["events"] = list(self.machine.events[-15:])
+            data["score_raw"] = self.last_score_raw
+            data["score_locked"] = self.run.score_locked
+            data["fps"] = None if self.fps is None else round(self.fps, 1)
             data["killfeed"] = list(self.last_lines)
         data["api_error"] = self.api_error
         data["watcher_error"] = self.watcher_error
@@ -175,6 +189,7 @@ class FrameProcessor:
                 int(self.score_cfg.get("text_threshold", 170)),
             )
             signals.score = self.score_filter.feed(value, overlay.run.target_kills)
+            overlay.last_score_raw = value
 
         with overlay.lock:
             overlay.machine.update(signals, now)
@@ -230,6 +245,7 @@ class ScreenWatcher(threading.Thread):
         frame_time = 1.0 / max(1.0, float(cap["fps"]))
         last_error: Optional[str] = None
         black_frames = 0
+        slow_warned = False
 
         while not self._stop_event.is_set():
             t0 = time.monotonic()
@@ -246,6 +262,13 @@ class ScreenWatcher(threading.Thread):
                     logger.error(msg)
                     self.overlay.watcher_error = msg
                 lines, new_kills = processor.process(frame, now)
+                took = time.monotonic() - t0
+                fps = 1.0 / max(took, frame_time)
+                self.overlay.fps = fps if self.overlay.fps is None else 0.8 * self.overlay.fps + 0.2 * fps
+                if self.overlay.fps < 2.0 and not slow_warned:
+                    slow_warned = True
+                    logger.warning("Screen reading is slow: %.1f frames/s (OCR takes %.0f ms per "
+                                   "frame). Kills may be counted late.", self.overlay.fps, took * 1000)
                 if black_frames < 30:
                     self.overlay.watcher_error = None
                 last_error = None
