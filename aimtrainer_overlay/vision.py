@@ -1,0 +1,211 @@
+"""Screen capture, OCR and the probes that detect match start / end."""
+
+from __future__ import annotations
+
+import logging
+import re
+from pathlib import Path
+from typing import Any, Optional, Sequence
+
+import cv2
+import numpy as np
+import pytesseract
+
+from .killfeed import OcrLine, normalize, similarity
+
+logger = logging.getLogger(__name__)
+
+Region = Sequence[float]  # [x, y, w, h] as fractions of the frame
+
+
+def crop(frame: np.ndarray, region: Region) -> np.ndarray:
+    h, w = frame.shape[:2]
+    x0 = int(round(region[0] * w))
+    y0 = int(round(region[1] * h))
+    x1 = int(round((region[0] + region[2]) * w))
+    y1 = int(round((region[1] + region[3]) * h))
+    return frame[max(0, y0):min(h, y1), max(0, x0):min(w, x1)]
+
+
+def text_mask(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> np.ndarray:
+    """Bright HUD text -> black text on white, upscaled for Tesseract."""
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    if scale != 1.0:
+        gray = cv2.resize(gray, None, fx=scale, fy=scale, interpolation=cv2.INTER_CUBIC)
+    _, mask = cv2.threshold(gray, threshold, 255, cv2.THRESH_BINARY_INV)
+    return mask
+
+
+def ocr_lines(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> list[OcrLine]:
+    """OCR a block of text and return its lines with their vertical position."""
+    mask = text_mask(img, threshold, scale)
+    data = pytesseract.image_to_data(
+        mask, config="--psm 6", output_type=pytesseract.Output.DICT
+    )
+    lines: dict[tuple[int, int, int], dict[str, Any]] = {}
+    for i, word in enumerate(data["text"]):
+        word = (word or "").strip()
+        try:
+            conf = float(data["conf"][i])
+        except (TypeError, ValueError):
+            conf = -1
+        if not word or conf < 0:
+            continue
+        key = (data["block_num"][i], data["par_num"][i], data["line_num"][i])
+        entry = lines.setdefault(key, {"words": [], "tops": [], "bottoms": []})
+        entry["words"].append((data["left"][i], word))
+        entry["tops"].append(data["top"][i])
+        entry["bottoms"].append(data["top"][i] + data["height"][i])
+    out = []
+    for entry in lines.values():
+        text = " ".join(w for _, w in sorted(entry["words"]))
+        y = (min(entry["tops"]) + max(entry["bottoms"])) / 2 / scale
+        out.append(OcrLine(text=text, y=y))
+    return sorted(out, key=lambda l: l.y)
+
+
+def ocr_text(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> str:
+    mask = text_mask(img, threshold, scale)
+    return pytesseract.image_to_string(mask, config="--psm 6")
+
+
+def ocr_number(img: np.ndarray, threshold: int = 170) -> Optional[int]:
+    mask = text_mask(img, threshold, 3.0)
+    text = pytesseract.image_to_string(
+        mask, config="--psm 7 -c tessedit_char_whitelist=0123456789"
+    )
+    digits = re.sub(r"\D", "", text)
+    return int(digits) if digits else None
+
+
+class Probe:
+    """Something that is either visible on screen or not."""
+
+    def check(self, frame: np.ndarray) -> bool:  # pragma: no cover - interface
+        raise NotImplementedError
+
+    @staticmethod
+    def from_config(cfg: Optional[dict], base_dir: Path) -> Optional["Probe"]:
+        if not cfg:
+            return None
+        kind = cfg.get("type", "text")
+        if kind == "text":
+            return TextProbe(cfg["region"], cfg.get("keywords", []),
+                             cfg.get("threshold", 0.8), cfg.get("text_threshold", 170))
+        if kind == "text_amount":
+            return TextAmountProbe(cfg["region"], cfg.get("min_words", 5),
+                                   cfg.get("min_word_length", 3), cfg.get("text_threshold", 170))
+        if kind == "template":
+            path = Path(cfg["template"])
+            if not path.is_absolute():
+                path = base_dir / path
+            return TemplateProbe(cfg["region"], path, cfg.get("threshold", 0.7))
+        raise ValueError(f"Unknown probe type: {kind}")
+
+
+class TextProbe(Probe):
+    """Fires when any keyword is read in the region."""
+
+    def __init__(self, region: Region, keywords: Sequence[str], threshold: float = 0.8,
+                 text_threshold: int = 170) -> None:
+        self.region = region
+        self.keywords = [normalize(k) for k in keywords if k]
+        self.threshold = threshold
+        self.text_threshold = text_threshold
+
+    def matches(self, text: str) -> bool:
+        norm = normalize(text)
+        if not norm:
+            return False
+        squashed = norm.replace(" ", "")
+        for kw in self.keywords:
+            kw_sq = kw.replace(" ", "")
+            if kw_sq in squashed:
+                return True
+            # Fuzzy: slide a window of the keyword's length over the text.
+            n = len(kw_sq)
+            for i in range(0, max(1, len(squashed) - n + 1)):
+                if similarity(squashed[i:i + n], kw_sq) >= self.threshold:
+                    return True
+        return False
+
+    def check(self, frame: np.ndarray) -> bool:
+        return self.matches(ocr_text(crop(frame, self.region), self.text_threshold))
+
+
+class TextAmountProbe(Probe):
+    """Fires when the region holds a lot of readable text.
+
+    Used for the loading screen, whose tip text changes every time: there are
+    no fixed words to look for, but a whole sentence of text in the lower
+    left is something the in-game HUD never shows.
+    """
+
+    def __init__(self, region: Region, min_words: int = 5, min_word_length: int = 3,
+                 text_threshold: int = 170) -> None:
+        self.region = region
+        self.min_words = min_words
+        self.min_word_length = min_word_length
+        self.text_threshold = text_threshold
+
+    def count_words(self, text: str) -> int:
+        words = re.findall(r"[A-Za-zÅÄÖåäö]+", text)
+        return sum(1 for w in words if len(w) >= self.min_word_length)
+
+    def check(self, frame: np.ndarray) -> bool:
+        text = ocr_text(crop(frame, self.region), self.text_threshold)
+        return self.count_words(text) >= self.min_words
+
+
+class TemplateProbe(Probe):
+    """Fires when a saved image (e.g. a HUD element) is found in the region."""
+
+    def __init__(self, region: Region, template_path: Path, threshold: float = 0.7) -> None:
+        self.region = region
+        self.threshold = threshold
+        template = cv2.imread(str(template_path), cv2.IMREAD_GRAYSCALE)
+        if template is None:
+            raise FileNotFoundError(f"Template image not found: {template_path}")
+        self.template = template
+        self._scaled: dict[int, np.ndarray] = {}
+        # Size of the frame the template was cut from, from the file name
+        # suffix written by the calibration tool ("name@1920x1080.png").
+        m = re.search(r"@(\d+)x(\d+)", template_path.stem)
+        self.source_height = int(m.group(2)) if m else None
+
+    def _template_for(self, frame_height: int) -> np.ndarray:
+        if not self.source_height or self.source_height == frame_height:
+            return self.template
+        if frame_height not in self._scaled:
+            f = frame_height / self.source_height
+            self._scaled[frame_height] = cv2.resize(self.template, None, fx=f, fy=f)
+        return self._scaled[frame_height]
+
+    def score(self, frame: np.ndarray) -> float:
+        area = crop(frame, self.region)
+        gray = cv2.cvtColor(area, cv2.COLOR_BGR2GRAY) if area.ndim == 3 else area
+        tpl = self._template_for(frame.shape[0])
+        if gray.shape[0] < tpl.shape[0] or gray.shape[1] < tpl.shape[1]:
+            return 0.0
+        result = cv2.matchTemplate(gray, tpl, cv2.TM_CCOEFF_NORMED)
+        return float(result.max())
+
+    def check(self, frame: np.ndarray) -> bool:
+        return self.score(frame) >= self.threshold
+
+
+class ScreenGrabber:
+    """Grabs a monitor with mss and returns BGR frames."""
+
+    def __init__(self, monitor: int = 1) -> None:
+        import mss  # imported lazily so tests do not need a display
+
+        self._sct = mss.mss()
+        monitors = self._sct.monitors
+        if monitor >= len(monitors):
+            raise ValueError(f"Monitor {monitor} not found (have {len(monitors) - 1}).")
+        self.monitor = monitors[monitor]
+
+    def grab(self) -> np.ndarray:
+        shot = np.asarray(self._sct.grab(self.monitor))
+        return cv2.cvtColor(shot, cv2.COLOR_BGRA2BGR)

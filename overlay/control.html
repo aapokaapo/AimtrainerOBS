@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aim Trainer overlay – control</title>
+<style>
+  body { font-family: "Segoe UI", system-ui, sans-serif; background: #15171f; color: #e8ebf3; margin: 0; padding: 12px; font-size: 13px; }
+  h1 { font-size: 14px; margin: 0 0 10px; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  button { background: #2a2e3b; color: #e8ebf3; border: 1px solid #3a3f50; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+  button:hover { background: #353a4a; }
+  button.primary { background: #1f6f5f; border-color: #2a8f7b; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0 0 12px; }
+  dt { color: #9aa1b4; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  pre { background: #0d0f15; padding: 8px; border-radius: 6px; white-space: pre-wrap; margin: 4px 0 12px; min-height: 2em; }
+  .err { color: #ff7b7b; }
+</style>
+</head>
+<body>
+<h1>AimtrainerOBS</h1>
+<div class="buttons">
+  <button class="primary" data-a="start">Start</button>
+  <button data-a="stop">Stop</button>
+  <button data-a="reset">Reset</button>
+  <button data-a="kill">+1 kill</button>
+  <button data-a="unkill">−1 kill</button>
+  <button data-a="refresh">Refresh PB / #1</button>
+</div>
+<dl>
+  <dt>State</dt><dd id="state">–</dd>
+  <dt>Time</dt><dd id="elapsed">–</dd>
+  <dt>Kills</dt><dd id="kills">–</dd>
+  <dt>Kills/min (recent)</dt><dd id="kpm">–</dd>
+  <dt>Projected</dt><dd id="proj">–</dd>
+  <dt>PB</dt><dd id="pb">–</dd>
+  <dt>Current #1</dt><dd id="wr">–</dd>
+</dl>
+<div class="err" id="err"></div>
+<div>Killfeed (OCR)</div><pre id="feed"></pre>
+<div>Events</div><pre id="events"></pre>
+<script>
+const $ = id => document.getElementById(id);
+const fmt = s => s == null ? "–" : Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
+document.querySelectorAll("button").forEach(b => b.onclick = () =>
+  fetch("/control/" + b.dataset.a, { method: "POST" }).then(r => r.json()).then(render));
+function render(s) {
+  $("state").textContent = s.state;
+  $("elapsed").textContent = fmt(s.elapsed);
+  $("kills").textContent = s.kills + " / " + s.target_kills;
+  $("kpm").textContent = (s.kills_per_minute ?? "–") + " (" + (s.recent_kills_per_minute ?? "–") + ")";
+  $("proj").textContent = fmt(s.projected_seconds);
+  $("pb").textContent = s.pb ? fmt(s.pb.seconds) + "  (" + s.pb.kills_per_minute + " /min)" : "– " + (s.gamertag ? "" : "(set gamertag in config.json)");
+  $("wr").textContent = s.record ? fmt(s.record.seconds) + "  " + s.record.gamertag : "–";
+  $("feed").textContent = (s.killfeed || []).join("\n");
+  $("events").textContent = (s.events || []).join("\n");
+  $("err").textContent = [s.watcher_error && "Screen: " + s.watcher_error, s.api_error && "API: " + s.api_error].filter(Boolean).join("  |  ");
+}
+setInterval(() => fetch("/state").then(r => r.json()).then(render).catch(() => $("err").textContent = "Overlay server not reachable"), 250);
+</script>
+</body>
+</html>

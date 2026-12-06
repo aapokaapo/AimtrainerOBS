@@ -1,0 +1,124 @@
+"""Configuration loading.
+
+Regions are given as fractions of the captured monitor: ``[x, y, w, h]`` with
+every value between 0 and 1, so one config works at any resolution.
+"""
+
+import copy
+import json
+import logging
+from pathlib import Path
+from typing import Any
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_CONFIG: dict[str, Any] = {
+    # Your gamertag exactly as it appears in the killfeed.
+    "gamertag": "",
+    # Leaderboard website; the personal best is fetched from its API.
+    "api_base_url": "https://aimtrainer.aapokaapostats.site",
+    # Refresh the personal best this often (the website syncs every ~5 min).
+    "pb_refresh_seconds": 300,
+    "target_kills": 100,
+    # Local web server that OBS loads the overlay from.
+    "server": {"host": "127.0.0.1", "port": 8765},
+    "capture": {
+        # mss monitor index: 1 = primary monitor.
+        "monitor": 1,
+        "fps": 6,
+        # Path to tesseract.exe if it is not on PATH (Windows).
+        "tesseract_cmd": None,
+    },
+    "killfeed": {
+        # Halo Infinite killfeed sits on the lower left of the screen.
+        "region": [0.015, 0.60, 0.33, 0.22],
+        # Where new entries appear: "bottom" (older ones pushed up) or "top".
+        "newest_at": "bottom",
+        # Text between the killer's name and the victim. "You killed X" is
+        # also accepted. Add translations if the game is not in English.
+        "kill_verbs": ["killed"],
+        "you_words": ["you"],
+        # Pixel brightness (0-255) above which a pixel is treated as text.
+        "text_threshold": 170,
+        # Minimum similarity (0-1) between OCR text and your gamertag.
+        "name_similarity": 0.75,
+        # Seconds an entry may be unreadable before it is treated as gone.
+        "grace_seconds": 1.2,
+    },
+    # Optional: OCR the HUD score digits and use them to correct the kill
+    # count when killfeed reading misses a kill. null = disabled.
+    "score": None,
+    "detection": {
+        # Optional probe that is visible whenever you are in a match (e.g. a
+        # HUD element). Without it and the loading probe, the run starts on
+        # your first kill.
+        "in_game": None,
+        # Loading screen before the match (tip title + sentence in the lower
+        # left). The run starts when it disappears, like the game's timer.
+        "loading": {
+            "type": "text_amount",
+            "region": [0.12, 0.82, 0.76, 0.12],
+            "min_words": 5,
+        },
+        # Seconds to add to the start (if the match starts a bit after the
+        # loading screen disappears).
+        "start_delay_seconds": 0.0,
+        # Optional probe that fires on a match start banner.
+        "start": None,
+        # Probe for the post-game screen. Halo Infinite shows the season's
+        # "OPERATION <name>" / "CHALLENGES" carousel right after the match.
+        "end": {
+            "type": "text",
+            "region": [0.30, 0.17, 0.40, 0.30],
+            "keywords": ["challenges", "operation"],
+            "threshold": 0.8,
+        },
+        # The post-game screen appears a few seconds after the final kill. If
+        # the run is this many kills short when it appears, assume the
+        # killfeed reader missed them and count the run as complete.
+        "end_missing_kills_tolerance": 3,
+        # If the post-game screen is not recognised this long after the
+        # target kill, end the run on the target kill.
+        "end_fallback_seconds": 15,
+        # How long a probe must stay visible before it counts.
+        "confirm_seconds": 0.5,
+        # Abort a run when the in-game probe is gone this long (menus etc.).
+        "lost_timeout_seconds": 20,
+        # Abort a run with no kills for this long (used when there is no
+        # in-game probe).
+        "idle_timeout_seconds": 30,
+        # Keep the final result on screen this long after a run ends.
+        "result_hold_seconds": 30,
+    },
+    # Window (seconds) for the "recent" kills/min figure.
+    "recent_kpm_window_seconds": 30,
+}
+
+
+def _deep_merge(base: dict, override: dict) -> dict:
+    out = copy.deepcopy(base)
+    for key, value in override.items():
+        if isinstance(value, dict) and isinstance(out.get(key), dict):
+            out[key] = _deep_merge(out[key], value)
+        else:
+            out[key] = value
+    return out
+
+
+def load_config(path: str | Path) -> dict[str, Any]:
+    path = Path(path)
+    if not path.exists():
+        logger.warning("Config %s not found, using defaults.", path)
+        return copy.deepcopy(DEFAULT_CONFIG)
+    with path.open(encoding="utf-8") as fh:
+        user = json.load(fh)
+    cfg = _deep_merge(DEFAULT_CONFIG, user)
+    cfg["_path"] = str(path.resolve())
+    return cfg
+
+
+def save_config(cfg: dict[str, Any], path: str | Path) -> None:
+    data = {k: v for k, v in cfg.items() if not k.startswith("_")}
+    with Path(path).open("w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")

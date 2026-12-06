@@ -1,0 +1,70 @@
+{
+  "gamertag": "YourGamertag",
+  "api_base_url": "https://aimtrainer.aapokaapostats.site",
+  "pb_refresh_seconds": 300,
+  "target_kills": 100,
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8765
+  },
+  "capture": {
+    "monitor": 1,
+    "fps": 6,
+    "tesseract_cmd": null
+  },
+  "killfeed": {
+    "region": [
+      0.015,
+      0.6,
+      0.33,
+      0.22
+    ],
+    "newest_at": "bottom",
+    "kill_verbs": [
+      "killed"
+    ],
+    "you_words": [
+      "you"
+    ],
+    "text_threshold": 170,
+    "name_similarity": 0.75,
+    "grace_seconds": 1.2
+  },
+  "score": null,
+  "detection": {
+    "in_game": null,
+    "loading": {
+      "type": "text_amount",
+      "region": [
+        0.12,
+        0.82,
+        0.76,
+        0.12
+      ],
+      "min_words": 5
+    },
+    "start_delay_seconds": 0.0,
+    "start": null,
+    "end": {
+      "type": "text",
+      "region": [
+        0.3,
+        0.17,
+        0.4,
+        0.3
+      ],
+      "keywords": [
+        "challenges",
+        "operation"
+      ],
+      "threshold": 0.8
+    },
+    "end_missing_kills_tolerance": 3,
+    "end_fallback_seconds": 15,
+    "confirm_seconds": 0.5,
+    "lost_timeout_seconds": 20,
+    "idle_timeout_seconds": 30,
+    "result_hold_seconds": 30
+  },
+  "recent_kpm_window_seconds": 30
+}
