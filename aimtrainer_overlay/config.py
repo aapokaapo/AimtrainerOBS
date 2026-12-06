@@ -38,8 +38,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
             # "Screen Capture" or "Window Capture" source). null = the
             # current scene, which also contains the overlay itself.
             "source": None,
-            # "png" is lossless; "jpg" is lighter for OBS to encode.
-            "image_format": "png",
+            # "jpg" is much lighter for OBS to encode and to send over the
+            # network (e.g. to a NanoPi); "png" is lossless.
+            "image_format": "jpg",
+            "jpeg_quality": 92,
         },
         "fps": 6,
         # Path to tesseract.exe if it is not on PATH (Windows).
@@ -156,17 +158,40 @@ def _deep_merge(base: dict, override: dict) -> dict:
     return out
 
 
+def load_user_config(path: str | Path) -> dict[str, Any]:
+    """Only the settings written in the file (no defaults)."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    with path.open(encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 def load_config(path: str | Path) -> dict[str, Any]:
     path = Path(path)
     if not path.exists():
         logger.warning("Config %s not found, using defaults.", path)
-        return copy.deepcopy(DEFAULT_CONFIG)
-    with path.open(encoding="utf-8") as fh:
-        user = json.load(fh)
+        cfg = copy.deepcopy(DEFAULT_CONFIG)
+        cfg["_path"] = str(path.resolve())
+        return cfg
+    user = load_user_config(path)
     cfg = _deep_merge(DEFAULT_CONFIG, user)
     _upgrade(cfg, user)
     cfg["_path"] = str(path.resolve())
     return cfg
+
+
+def update_config(path: str | Path, patch: dict[str, Any]) -> dict[str, Any]:
+    """Merge *patch* into the config file and return the full config.
+
+    Only the user's own settings are stored, so new defaults of later
+    versions still apply to everything else.
+    """
+    path = Path(path)
+    user = _deep_merge(load_user_config(path), patch)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    save_config(user, path)
+    return load_config(path)
 
 
 def _has_color(probe: Any) -> bool:

@@ -85,14 +85,27 @@ class Overlay:
     def __init__(self, cfg: dict[str, Any]) -> None:
         self.cfg = cfg
         self.lock = threading.Lock()
-        det = cfg["detection"]
-        self.run = Run(
-            target_kills=int(cfg["target_kills"]),
-            recent_window=float(cfg["recent_kpm_window_seconds"]),
-            # With an end screen probe the clock runs until that screen, as
-            # the game's own match time does.
-            auto_finish=not (det.get("end") or det.get("loading")),
-        )
+        self.run = Run()
+        self._configure()
+        self.pb: Optional[Reference] = None
+        self.record: Optional[Reference] = None
+        self.api_error: Optional[str] = None
+        self.watcher_error: Optional[str] = None
+        self.last_lines: list[str] = []
+        self.last_score_raw: Optional[int] = None
+        self.fps: Optional[float] = None  # frames actually processed per second
+        self.ocr_name: Optional[str] = None
+        self.last_frame = None  # latest captured frame (BGR), for the control panel
+
+    def _configure(self) -> None:
+        """Apply the config to the run and the state machine (keeps the run)."""
+        cfg, det = self.cfg, self.cfg["detection"]
+        self.run.target_kills = int(cfg["target_kills"])
+        self.run.recent_window = float(cfg["recent_kpm_window_seconds"])
+        # With an end screen probe the clock runs until that screen, as the
+        # game's own match time does.
+        self.run.auto_finish = not (det.get("end") or det.get("loading"))
+        old = getattr(self, "machine", None)
         self.machine = GameStateMachine(
             run=self.run,
             confirm_seconds=float(det["confirm_seconds"]),
@@ -106,14 +119,14 @@ class Overlay:
             end_screen_offset=float(det.get("end_screen_offset_seconds", 11.5)),
             end_fallback_seconds=float(det.get("end_fallback_seconds", 30)),
         )
-        self.pb: Optional[Reference] = None
-        self.record: Optional[Reference] = None
-        self.api_error: Optional[str] = None
-        self.watcher_error: Optional[str] = None
-        self.last_lines: list[str] = []
-        self.last_score_raw: Optional[int] = None
-        self.fps: Optional[float] = None  # frames actually processed per second
-        self.ocr_name: Optional[str] = None
+        if old is not None:
+            self.machine.events = old.events
+
+    def apply_config(self, cfg: dict[str, Any]) -> None:
+        with self.lock:
+            self.cfg = cfg
+            self._configure()
+            self.machine._log("settings changed")
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -267,12 +280,14 @@ class ScreenWatcher(threading.Thread):
         last_error: Optional[str] = None
         black_frames = 0
         slow_warned = False
+        frames = 0
 
         while not self._stop_event.is_set():
             t0 = time.monotonic()
             try:
                 frame = grabber.grab()
                 now = time.monotonic()
+                self.overlay.last_frame = frame
                 # A capture that only returns black frames usually means the
                 # desktop does not allow it (e.g. a Wayland session).
                 black_frames = black_frames + 1 if int(frame.max()) < 8 else 0
@@ -286,7 +301,8 @@ class ScreenWatcher(threading.Thread):
                 took = time.monotonic() - t0
                 fps = 1.0 / max(took, frame_time)
                 self.overlay.fps = fps if self.overlay.fps is None else 0.8 * self.overlay.fps + 0.2 * fps
-                if self.overlay.fps < 2.0 and not slow_warned:
+                frames += 1
+                if frames > 20 and self.overlay.fps < 2.0 and not slow_warned:
                     slow_warned = True
                     logger.warning("Screen reading is slow: %.1f frames/s (OCR takes %.0f ms per "
                                    "frame). Kills may be counted late.", self.overlay.fps, took * 1000)
@@ -308,6 +324,10 @@ class ScreenWatcher(threading.Thread):
                 self.overlay.watcher_error = str(exc)
                 time.sleep(1.0)
             self._stop_event.wait(max(0.0, frame_time - (time.monotonic() - t0)))
+        try:
+            grabber.close()
+        except Exception:
+            pass
 
 
 def replay(cfg: dict[str, Any], video: str, fps: float = 6.0, start: float = 0.0,
@@ -419,8 +439,13 @@ async def reference_loop(overlay: Overlay) -> None:
 # Web server
 # ---------------------------------------------------------------------------
 
-def build_app(overlay: Overlay) -> web.Application:
-    app = web.Application()
+def build_app(overlay: Overlay, panel=None) -> web.Application:
+    from . import panel as panel_mod
+
+    app = web.Application(middlewares=[panel_mod.auth_middleware(
+        lambda: (overlay.cfg.get("server") or {}).get("control_password") or "")])
+    if panel is not None:
+        panel_mod.add_routes(app, panel)
     sockets: set[web.WebSocketResponse] = set()
 
     async def index(_: web.Request) -> web.FileResponse:
@@ -498,21 +523,22 @@ def build_app(overlay: Overlay) -> web.Application:
 
 
 def serve(cfg: dict[str, Any], debug: bool = False, watch: bool = True) -> None:
+    from .panel import Panel
+
     if not debug:
         # One line per overlay / control panel request is just noise.
         logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     overlay = Overlay(cfg)
-    watcher = ScreenWatcher(overlay, debug=debug) if watch else None
-    if watcher:
-        watcher.start()
+    panel = Panel(overlay, Path(cfg.get("_path", "config.json")), watch=watch, debug=debug)
+    panel.start_watcher()
     host, port = cfg["server"]["host"], int(cfg["server"]["port"])
-    print(f"Overlay:        http://{host}:{port}/")
-    print(f"Control panel:  http://{host}:{port}/control")
+    shown = "localhost" if host in ("0.0.0.0", "::") else host
+    print(f"Overlay:        http://{shown}:{port}/")
+    print(f"Control panel:  http://{shown}:{port}/control")
     try:
-        web.run_app(build_app(overlay), host=host, port=port, print=None,
+        web.run_app(build_app(overlay, panel), host=host, port=port, print=None,
                     shutdown_timeout=2)
     except KeyboardInterrupt:
         pass
     finally:
-        if watcher:
-            watcher.stop()
+        panel.stop_watcher()

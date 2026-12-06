@@ -59,12 +59,13 @@ class ObsGrabber:
     """
 
     def __init__(self, host: str = "127.0.0.1", port: int = 4455, password: str = "",
-                 source: Optional[str] = None, image_format: str = "png",
-                 timeout: float = 5.0) -> None:
+                 source: Optional[str] = None, image_format: str = "jpg",
+                 timeout: float = 5.0, jpeg_quality: int = 92) -> None:
         self.url = f"ws://{host}:{port}"
         self.password = password or ""
         self.source = source
         self.image_format = image_format
+        self.jpeg_quality = jpeg_quality
         self.timeout = timeout
         self._ws = None
         self._stack: Optional[ExitStack] = None
@@ -152,10 +153,10 @@ class ObsGrabber:
         if self._ws is None:
             self._connect()  # also resolves the default source
         try:
-            data = self.request("GetSourceScreenshot", {
-                "sourceName": self.source,
-                "imageFormat": self.image_format,
-            })
+            req: dict[str, Any] = {"sourceName": self.source, "imageFormat": self.image_format}
+            if self.image_format in ("jpg", "jpeg"):
+                req["imageCompressionQuality"] = self.jpeg_quality
+            data = self.request("GetSourceScreenshot", req)
         except ObsError as exc:
             if "No source was found" in str(exc) or "not found" in str(exc).lower():
                 raise ObsError(f"OBS has no source named '{self.source}' (capture.obs.source).") from exc
@@ -219,7 +220,8 @@ def make_grabber(cap: dict[str, Any]):
             port=int(obs.get("port", 4455)),
             password=obs.get("password", ""),
             source=obs.get("source"),
-            image_format=obs.get("image_format", "png"),
+            image_format=obs.get("image_format", "jpg"),
+            jpeg_quality=int(obs.get("jpeg_quality", 92)),
         )
     if backend == "screen":
         return ScreenGrabber(int(cap.get("monitor", 1)))

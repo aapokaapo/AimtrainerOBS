@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+import os
 from pathlib import Path
 
 from .config import load_config
@@ -11,7 +12,8 @@ from .config import load_config
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="aimtrainer_overlay", description=__doc__)
-    parser.add_argument("--config", default="config.json", help="config file (default: config.json)")
+    parser.add_argument("--config", default=os.environ.get("AIMTRAINER_CONFIG", "config.json"),
+                        help="config file (default: config.json, or $AIMTRAINER_CONFIG)")
     parser.add_argument("--debug", action="store_true", help="log every OCR result")
     sub = parser.add_subparsers(dest="command")
 
@@ -39,6 +41,11 @@ def main() -> None:
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = load_config(args.config)
+    # The Docker image listens on all interfaces: AIMTRAINER_HOST=0.0.0.0.
+    if os.environ.get("AIMTRAINER_HOST"):
+        cfg["server"]["host"] = os.environ["AIMTRAINER_HOST"]
+    if os.environ.get("AIMTRAINER_PORT"):
+        cfg["server"]["port"] = int(os.environ["AIMTRAINER_PORT"])
     if cfg["capture"].get("tesseract_cmd"):
         import pytesseract
 

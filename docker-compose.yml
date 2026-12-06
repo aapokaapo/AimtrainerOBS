@@ -1,0 +1,17 @@
+# NanoPi R6C (or any RK3588 board):   docker compose up -d
+# Control panel: http://<nanopi-ip>:8765/control
+# OBS Browser Source: http://<nanopi-ip>:8765/
+services:
+  aimtrainer:
+    # Ready-made image (built by GitHub Actions). To build it yourself on the
+    # NanoPi instead: docker compose up -d --build
+    image: ghcr.io/aapokaapo/aimtrainerobs:latest
+    build: .
+    container_name: aimtrainerobs
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - ./data:/data            # config.json is kept here
+    devices:
+      - /dev/dri:/dev/dri       # Rockchip NPU. On a PC without it, remove these two lines.

@@ -5,7 +5,7 @@ Live-overlay OBS:ään **AapoKaapo Aim Trainer** -custom gamelle (Halo Infinite)
 Overlay lukee pelikuvaa ruudulta ja tekee seuraavat asiat:
 
 - **käynnistää kellon**, kun matsia edeltävä avaruusruutu (latausruutu) katoaa, ja **pysäyttää sen**, kun avaruusruutu tulee matsin jälkeen uudelleen
-- **laskee pelaajan tapot** HUDin pistemäärästä ja killfeedistä tekstintunnistuksella (OCR)
+- **laskee pelaajan tapot** HUDin pistemäärästä ja killfeedistä tekstintunnistuksella (OCR: PaddleOCR, NanoPi R6C:n NPU:lla tai prosessorilla; vaihtoehtona Tesseract)
 - näyttää isolla **nykyisen tapot/min-tahdin**. Väri kertoo, oletko **nopeampi vai hitaampi kuin PB ja WR**:
   - **kultainen**: nopeampi kuin WR (#1)
   - **vihreä**: nopeampi kuin PB
@@ -16,7 +16,76 @@ Overlay lukee pelikuvaa ruudulta ja tekee seuraavat asiat:
 
 ![overlay](docs/overlay.png)
 
-## Asennus (Windows)
+## Asennus: Docker-kontti NanoPi R6C:lle (suositus)
+
+Overlay pyörii omalla laitteellaan, esimerkiksi NanoPi R6C:llä, eikä kuormita pelikonetta.
+Kontti hakee pelikuvan OBS:ltä verkon yli ja tunnistaa tekstin PaddleOCR-neuroverkolla
+RK3588:n **NPU:lla**. Kaikki asetukset tehdään selaimella ohjauspaneelista.
+
+```
+Pelikone (OBS) ──WebSocket──▶ NanoPi R6C (Docker: OCR NPU:lla + web-palvelin)
+      ▲                                    │
+      └──── Browser Source http://nanopi:8765/ ◀┘
+```
+
+**1. OBS (pelikone):** *Tools → WebSocket Server Settings → Enable WebSocket server*. Ota ylös salasana
+(*Show Connect Info*). Pelikoneen palomuurin pitää päästää portti 4455 läpi lähiverkosta.
+
+Fedora:
+
+```bash
+sudo firewall-cmd --add-port=4455/tcp --permanent
+```
+
+```bash
+sudo firewall-cmd --reload
+```
+
+**2. NanoPi:** Asenna Docker. FriendlyWrtissä Docker on valmiina, ja Debianissa/Ubuntussa sen saa komennolla
+`curl -fsSL https://get.docker.com | sh`. Kopioi sitten repon `docker-compose.yml` NanoPi:lle ja käynnistä:
+
+```bash
+docker compose up -d
+```
+
+Valmis image (`ghcr.io/aapokaapo/aimtrainerobs`) syntyy GitHub Actionsilla, kun muutokset ovat
+`master`-haarassa. Jos image on yksityinen, kirjaudu ensin komennolla `docker login ghcr.io`
+tai tee paketista julkinen GitHubin *Packages*-asetuksista.
+
+Imagen voi myös buildata itse NanoPi:llä (vie kerran noin 10–20 min, koska mallit muunnetaan NPU-muotoon):
+
+```bash
+docker compose up -d --build
+```
+
+**3. Ohjauspaneeli:** avaa selaimella `http://<nanopi-ip>:8765/control`.
+
+- **Settings:** gamertag, OBS:n IP-osoite, portti ja salasana. *Find sources* listaa OBS:n
+  lähteet: valitse se, jossa peli näkyy. Tallenna.
+- **Calibrate:** näyttää OBS:n kuvan ja luettavat alueet. Alueen voi piirtää uudelleen hiirellä.
+  *Test OCR* näyttää, mitä kuvasta luettiin.
+- **Live:** runin tila, tapot, killfeedin lukemat, tapahtumat ja Start/Stop/±1 kill -napit.
+
+**4. OBS:n overlay:** lisää *Browser Source*, URL `http://<nanopi-ip>:8765/`, koko 740×205.
+
+Paneelin oikeassa yläkulmassa näkyy, käyttääkö OCR NPU:ta (`paddle (npu)`) vai prosessoria (`paddle (cpu)`)
+ja montako kuvaa sekunnissa luetaan. Asetukset tallentuvat tiedostoon `./data/config.json`.
+
+### NPU kontissa
+
+`docker-compose.yml` antaa kontille laitteen `/dev/dri`, jonka kautta RK3588:n NPU-ajuri
+(rknpu) toimii. Jos paneelissa lukee `paddle (cpu)` ja lokissa (`docker logs aimtrainerobs`) on
+*NPU not usable*, tarkista:
+
+- NanoPi:n kernelissä on NPU-ajuri: `cat /sys/kernel/debug/rknpu/version` (vaatii rootin). FriendlyElecin
+  omissa imageissa ajuri on mukana.
+- Viimeisenä keinona lisää palveluun `privileged: true`.
+
+Ilman NPU:ta kaikki toimii samoin prosessorilla, vain hitaammin.
+
+Ohjauspaneelin voi suojata salasanalla (*Settings → Security*). Overlay-sivu pysyy silti avoimena OBS:lle.
+
+## Asennus ilman Dockeria (Windows)
 
 1. Asenna **Python 3.11+** ([python.org](https://www.python.org/downloads/)).
 2. Asenna **Tesseract OCR**, esimerkiksi [UB Mannheimin Windows-asennuspaketilla](https://github.com/UB-Mannheim/tesseract/wiki).
@@ -34,11 +103,17 @@ python -m venv .venv
 pip install -r requirements.txt
 ```
 
+Hae PaddleOCR-mallit. Ne ovat tarkempia ja nopeampia kuin Tesseract, ja ilman niitä käytetään Tesseractia:
+
+```bash
+python tools/fetch_models.py
+```
+
 4. Kopioi `config.example.json` → `config.json` ja aseta vähintään:
    - `"gamertag"`: oma gamertagisi täsmälleen niin kuin se näkyy killfeedissä
    - `"capture": {"tesseract_cmd": "C:/Program Files/Tesseract-OCR/tesseract.exe"}`, jos Tesseract ei ole PATHissa
 
-## Asennus (Linux)
+## Asennus ilman Dockeria (Linux)
 
 Tesseract on erillinen ohjelma. Pelkkä `pip install pytesseract` ei riitä.
 
@@ -96,7 +171,8 @@ python -m aimtrainer_overlay
 - **Overlay:** lisää OBS:ään *Browser Source*, URL `http://127.0.0.1:8765/`, koko 740×205.
   Suomenkieliset tekstit saat osoitteella `http://127.0.0.1:8765/?lang=fi`, ja koon voi muuttaa parametrilla `&scale=1.5`.
 - **Ohjauspaneeli:** `http://127.0.0.1:8765/control`. Sen voi lisätä OBS:ään custom dockiksi (*Docks → Custom Browser Docks*).
-  Paneelissa on Start/Stop/Reset- ja ±1 kill -napit sekä OCR:n lukema killfeed, joten tunnistusta on helppo tarkistaa.
+  Paneelissa on Start/Stop/Reset- ja ±1 kill -napit, OCR:n lukema killfeed, asetukset (*Settings*) sekä
+  alueiden kalibrointi selaimessa (*Calibrate*).
 
 Kuva luetaan näytöltä (X11/Windows) tai Waylandissa OBS:ltä (ks. yllä).
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
@@ -35,6 +36,9 @@ DEFAULT_MODEL_DIR = Path(__file__).resolve().parent.parent / "models"
 # Runtimes: run a model on uint8 RGB NHWC images
 # ---------------------------------------------------------------------------
 
+_RUN_LOCK = threading.Lock()  # one model run at a time (the NPU runtime is not thread-safe)
+
+
 class OnnxRunner:
     def __init__(self, path: Path, mean: Sequence[float], std: Sequence[float],
                  threads: int = 0) -> None:
@@ -54,7 +58,8 @@ class OnnxRunner:
 
     def run(self, images: np.ndarray) -> np.ndarray:
         x = (images.astype(np.float32) - self.mean) / self.std
-        return self.session.run(None, {self.input: x.transpose(0, 3, 1, 2)})[0]
+        with _RUN_LOCK:
+            return self.session.run(None, {self.input: x.transpose(0, 3, 1, 2)})[0]
 
 
 class RknnRunner:
@@ -74,17 +79,19 @@ class RknnRunner:
         self.batch = False
 
     def run(self, images: np.ndarray) -> np.ndarray:
-        outs = [self.rknn.inference(inputs=[img[None]], data_format=["nhwc"])[0] for img in images]
+        with _RUN_LOCK:
+            outs = [self.rknn.inference(inputs=[img[None]], data_format=["nhwc"])[0]
+                    for img in images]
         return np.concatenate(outs, axis=0)
 
 
 def npu_available() -> bool:
+    """rknn-toolkit-lite2 is installed (the runtime itself reports a missing NPU)."""
     try:
         import rknnlite.api  # noqa: F401
     except Exception:
         return False
-    return any(Path(p).exists() for p in ("/dev/rknpu", "/sys/kernel/debug/rknpu",
-                                          "/proc/device-tree/npu@fdab0000"))
+    return True
 
 
 # ---------------------------------------------------------------------------

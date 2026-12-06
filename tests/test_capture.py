@@ -92,7 +92,7 @@ def obs():
 
 
 def test_grabs_source_screenshot(obs):
-    g = ObsGrabber(port=obs.port, password=PASSWORD, source="Game")
+    g = ObsGrabber(port=obs.port, password=PASSWORD, source="Game", image_format="png")
     frame = g.grab()
     assert frame.shape == (90, 160, 3)
     assert tuple(frame[10, 10]) == (0, 0, 255)

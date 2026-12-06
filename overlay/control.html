@@ -2,65 +2,378 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Aim Trainer overlay – control</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AimtrainerOBS – control panel</title>
 <style>
-  body { font-family: "Segoe UI", system-ui, sans-serif; background: #15171f; color: #e8ebf3; margin: 0; padding: 12px; font-size: 13px; }
-  h1 { font-size: 14px; margin: 0 0 10px; }
-  .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-  button { background: #2a2e3b; color: #e8ebf3; border: 1px solid #3a3f50; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 13px; }
+  :root { --bg: #12141b; --card: #1a1d27; --line: #2c3142; --text: #e8ebf3; --muted: #9aa1b4;
+          --accent: #3ee6c1; --pb: #ffc94a; --wr: #ff5c8a; --bad: #ff6b6b; --good: #4dff8f; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", "Inter", system-ui, sans-serif; background: var(--bg); color: var(--text);
+         margin: 0; font-size: 14px; }
+  header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1px solid var(--line);
+           position: sticky; top: 0; background: var(--bg); z-index: 5; flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; }
+  nav { display: flex; gap: 4px; }
+  nav button { background: none; border: 1px solid transparent; color: var(--muted); padding: 6px 12px; border-radius: 8px; }
+  nav button.on { color: var(--text); background: var(--card); border-color: var(--line); }
+  .chips { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 12px; padding: 3px 8px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); color: var(--muted); }
+  .chip.ok { color: var(--good); } .chip.bad { color: var(--bad); border-color: #6b2b2b; }
+  main { padding: 16px; max-width: 1200px; margin: 0 auto; }
+  section { display: none; } section.on { display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+  .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin: 0 0 10px; }
+  button { background: #2a2e3b; color: var(--text); border: 1px solid #3a3f50; border-radius: 8px; padding: 7px 12px;
+           cursor: pointer; font-size: 14px; }
   button:hover { background: #353a4a; }
   button.primary { background: #1f6f5f; border-color: #2a8f7b; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0 0 12px; }
-  dt { color: #9aa1b4; }
-  dd { margin: 0; font-variant-numeric: tabular-nums; }
-  pre { background: #0d0f15; padding: 8px; border-radius: 6px; white-space: pre-wrap; margin: 4px 0 12px; min-height: 2em; }
-  .err { color: #ff7b7b; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; margin: 0; }
+  dt { color: var(--muted); } dd { margin: 0; font-variant-numeric: tabular-nums; }
+  pre { background: #0d0f15; padding: 8px; border-radius: 8px; white-space: pre-wrap; margin: 0; min-height: 2.4em;
+        font-size: 12.5px; max-height: 260px; overflow: auto; }
+  .err { color: var(--bad); margin: 8px 0; white-space: pre-wrap; }
+  .ok-msg { color: var(--good); margin: 8px 0; }
+  .preview { width: 100%; aspect-ratio: 740 / 205; border: 0; background: repeating-conic-gradient(#1b1e28 0% 25%, #15171f 0% 50%) 50% / 20px 20px; border-radius: 8px; }
+  label { display: block; margin: 0 0 10px; }
+  label span { display: block; color: var(--muted); font-size: 12.5px; margin-bottom: 3px; }
+  label small { color: var(--muted); font-size: 12px; }
+  input, select { width: 100%; background: #0d0f15; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
+                  padding: 7px 9px; font-size: 14px; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .src { display: flex; gap: 6px; } .src input { flex: 1; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  td { padding: 4px 6px; border-top: 1px solid var(--line); }
+  td button { padding: 3px 8px; font-size: 12px; }
+  .stage { position: relative; display: inline-block; max-width: 100%; user-select: none; }
+  .stage img { display: block; max-width: 100%; border-radius: 8px; }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  .regions { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+  .regions label { display: flex; align-items: center; gap: 6px; margin: 0; padding: 5px 10px; border-radius: 8px;
+                   border: 1px solid var(--line); cursor: pointer; }
+  .regions input { width: auto; }
+  .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .kill { color: var(--good); font-weight: 700; }
+  .hint { color: var(--muted); font-size: 13px; margin: 6px 0 0; }
 </style>
 </head>
 <body>
-<h1>AimtrainerOBS</h1>
-<div class="buttons">
-  <button class="primary" data-a="start">Start</button>
-  <button data-a="stop">Stop</button>
-  <button data-a="reset">Reset</button>
-  <button data-a="kill">+1 kill</button>
-  <button data-a="unkill">−1 kill</button>
-  <button data-a="refresh">Refresh PB / #1</button>
-</div>
-<dl>
-  <dt>State</dt><dd id="state">–</dd>
-  <dt>Time</dt><dd id="elapsed">–</dd>
-  <dt>Kills</dt><dd id="kills">–</dd>
-  <dt>Kills/min (recent)</dt><dd id="kpm">–</dd>
-  <dt>HUD score (raw / used)</dt><dd id="score">–</dd>
-  <dt>Reading speed</dt><dd id="fps">–</dd>
-  <dt>Projected</dt><dd id="proj">–</dd>
-  <dt>PB</dt><dd id="pb">–</dd>
-  <dt>Current #1</dt><dd id="wr">–</dd>
-</dl>
-<div class="err" id="err"></div>
-<div>Killfeed (OCR)</div><pre id="feed"></pre>
-<div>Events</div><pre id="events"></pre>
+<header>
+  <h1>AimtrainerOBS</h1>
+  <nav>
+    <button data-tab="live" class="on">Live</button>
+    <button data-tab="settings">Settings</button>
+    <button data-tab="calibrate">Calibrate</button>
+  </nav>
+  <div class="chips">
+    <span class="chip" id="c-ocr">OCR –</span>
+    <span class="chip" id="c-fps">– frames/s</span>
+    <span class="chip" id="c-conn">connecting…</span>
+  </div>
+</header>
+
+<main>
+<!-- ============================== LIVE ============================== -->
+<section id="live" class="on">
+  <div class="err" id="err"></div>
+  <div class="grid">
+    <div class="card">
+      <h2>Run</h2>
+      <div class="buttons" style="margin-bottom:12px">
+        <button class="primary" data-a="start">Start</button>
+        <button data-a="stop">Stop</button>
+        <button data-a="reset">Reset</button>
+        <button data-a="unkill">−1 kill</button>
+        <button data-a="kill">+1 kill</button>
+        <button data-a="refresh">Refresh PB / #1</button>
+      </div>
+      <dl>
+        <dt>State</dt><dd id="state">–</dd>
+        <dt>Time</dt><dd id="elapsed">–</dd>
+        <dt>Kills</dt><dd id="kills">–</dd>
+        <dt>Kills/min (last 30 s)</dt><dd id="kpm">–</dd>
+        <dt>Projected</dt><dd id="proj">–</dd>
+        <dt>HUD score</dt><dd id="score">–</dd>
+        <dt>PB</dt><dd id="pb">–</dd>
+        <dt>Current #1</dt><dd id="wr">–</dd>
+      </dl>
+    </div>
+    <div class="card">
+      <h2>Overlay preview</h2>
+      <iframe class="preview" id="preview" src="/" title="overlay preview"></iframe>
+      <p class="hint">OBS: add a <b>Browser Source</b> with URL <code id="ov-url"></code>, size 740×205.
+        Finnish texts: <code>?lang=fi</code></p>
+    </div>
+    <div class="card">
+      <h2>Killfeed read by OCR</h2>
+      <pre id="feed"></pre>
+    </div>
+    <div class="card">
+      <h2>Events</h2>
+      <pre id="events"></pre>
+    </div>
+  </div>
+</section>
+
+<!-- ============================ SETTINGS ============================ -->
+<section id="settings">
+  <form id="form" autocomplete="off">
+  <div class="grid">
+    <div class="card">
+      <h2>Player</h2>
+      <label><span>Gamertag (exactly as in the killfeed)</span><input name="gamertag"></label>
+      <label><span>Kills to win</span><input name="target_kills" type="number" min="1" max="1000"></label>
+      <label><span>Leaderboard website</span><input name="api_base_url"></label>
+    </div>
+    <div class="card">
+      <h2>OBS connection</h2>
+      <p class="hint" style="margin-top:0">OBS: Tools → WebSocket Server Settings → Enable WebSocket server.
+        Use the IP address of the PC running OBS.</p>
+      <div class="row2">
+        <label><span>OBS host / IP</span><input name="capture.obs.host"></label>
+        <label><span>Port</span><input name="capture.obs.port" type="number"></label>
+      </div>
+      <label><span>WebSocket password</span><input name="capture.obs.password" type="password"></label>
+      <label><span>Game source</span>
+        <div class="src"><input name="capture.obs.source" list="srclist" placeholder="e.g. Screen Capture (PipeWire)">
+          <button type="button" id="find">Find sources</button></div>
+        <datalist id="srclist"></datalist>
+      </label>
+      <table id="sources"></table>
+      <div class="row2">
+        <label><span>Image format</span><select name="capture.obs.image_format">
+          <option value="jpg">jpg (lighter for OBS and the network)</option><option value="png">png</option></select></label>
+        <label><span>Frames per second</span><input name="capture.fps" type="number" step="0.5" min="0.5" max="30"></label>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Text recognition</h2>
+      <label><span>Engine</span><select name="ocr.engine">
+        <option value="auto">auto (PaddleOCR if installed)</option>
+        <option value="paddle">PaddleOCR</option><option value="tesseract">Tesseract</option></select></label>
+      <label><span>PaddleOCR runs on</span><select name="ocr.runtime">
+        <option value="auto">auto (NPU if available)</option>
+        <option value="npu">NPU (Rockchip RK3588)</option><option value="cpu">CPU</option></select></label>
+    </div>
+    <div class="card">
+      <h2>Timing</h2>
+      <label><span>End offset (s)</span><input name="detection.end_offset_seconds" type="number" step="0.1">
+        <small>The space screen appears this long after the game's own clock stops. Adjust if your times
+          are always off by the same amount compared to the leaderboard.</small></label>
+      <label><span>Start delay (s)</span><input name="detection.start_delay_seconds" type="number" step="0.1"></label>
+      <label><span>Space screen must stay during a run (s)</span><input name="detection.end_confirm_seconds" type="number" step="0.5"></label>
+    </div>
+    <div class="card">
+      <h2>Security</h2>
+      <label><span>Control panel password (empty = none)</span><input name="server.control_password" type="password">
+        <small>Protects this panel (user name can be anything). The overlay page stays open for OBS.</small></label>
+    </div>
+  </div>
+  <div style="margin-top:14px" class="buttons">
+    <button class="primary" type="submit">Save settings</button>
+    <span id="saved"></span>
+  </div>
+  </form>
+</section>
+
+<!-- ============================ CALIBRATE =========================== -->
+<section id="calibrate">
+  <div class="card">
+    <h2>Screen regions</h2>
+    <p class="hint" style="margin-top:0">Select a region, then drag on the picture to draw it. The picture is the
+      latest frame from OBS: take it while kills are in the killfeed.</p>
+    <div class="regions" id="regions"></div>
+    <div class="buttons">
+      <button id="snap">New picture</button>
+      <button id="test">Test OCR on this picture</button>
+      <button class="primary" id="save-regions" disabled>Save regions</button>
+      <button id="defaults">Default regions</button>
+      <span id="reg-msg"></span>
+    </div>
+    <div style="margin-top:12px" class="stage" id="stage">
+      <img id="frame" alt="No picture yet: is OBS connected?">
+      <canvas id="canvas"></canvas>
+    </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <h2>OCR result</h2>
+    <pre id="inspect">Press “Test OCR on this picture”.</pre>
+  </div>
+</section>
+</main>
+
 <script>
 const $ = id => document.getElementById(id);
 const fmt = s => s == null ? "–" : Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
-document.querySelectorAll("button").forEach(b => b.onclick = () =>
-  fetch("/control/" + b.dataset.a, { method: "POST" }).then(r => r.json()).then(render));
+$("ov-url").textContent = location.origin + "/";
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, opts);
+  const ct = r.headers.get("content-type") || "";
+  const body = ct.includes("json") ? await r.json() : null;
+  if (!r.ok) throw new Error((body && body.error) || r.status + " " + r.statusText);
+  return body;
+}
+
+// ---- tabs ----
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
+  if (b.dataset.tab === "calibrate") snap();
+  if (b.dataset.tab === "settings") loadConfig();
+});
+
+// ---- live ----
+document.querySelectorAll("[data-a]").forEach(b => b.onclick = () =>
+  api("/control/" + b.dataset.a, { method: "POST" }).then(render).catch(e => $("err").textContent = e.message));
+
 function render(s) {
   $("state").textContent = s.state;
   $("elapsed").textContent = fmt(s.elapsed);
   $("kills").textContent = s.kills + " / " + s.target_kills;
-  $("kpm").textContent = (s.kills_per_minute ?? "–") + " (" + (s.recent_kills_per_minute ?? "–") + ")";
-  $("score").textContent = (s.score_raw ?? "–") + (s.score_locked ? "  (kills from HUD score)" : "  (kills from killfeed)");
-  $("fps").textContent = s.fps == null ? "–" : s.fps + " frames/s" + (s.fps < 2 ? "  – slow, kills may lag" : "");
+  $("kpm").textContent = (s.kills_per_minute ?? "–") + "  (" + (s.recent_kills_per_minute ?? "–") + ")";
   $("proj").textContent = fmt(s.projected_seconds);
-  $("pb").textContent = s.pb ? fmt(s.pb.seconds) + "  (" + s.pb.kills_per_minute + " /min)" : "– " + (s.gamertag ? "" : "(set gamertag in config.json)");
+  $("score").textContent = (s.score_raw ?? "–") + (s.score_locked ? "  · kills counted from the HUD score" : "  · kills counted from the killfeed");
+  $("pb").textContent = s.pb ? fmt(s.pb.seconds) + "  (" + s.pb.kills_per_minute + " /min)" : (s.gamertag ? "–" : "– (set your gamertag in Settings)");
   $("wr").textContent = s.record ? fmt(s.record.seconds) + "  " + s.record.gamertag : "–";
   $("feed").textContent = (s.killfeed || []).join("\n");
-  $("events").textContent = (s.events || []).join("\n");
-  $("err").textContent = [s.watcher_error && "Screen: " + s.watcher_error, s.api_error && "API: " + s.api_error].filter(Boolean).join("  |  ");
+  $("events").textContent = (s.events || []).slice().reverse().join("\n");
+  $("err").textContent = [s.watcher_error && "Screen: " + s.watcher_error, s.api_error && "Leaderboard: " + s.api_error].filter(Boolean).join("\n");
+  $("c-ocr").textContent = "OCR " + (s.ocr || "–");
+  $("c-fps").textContent = (s.fps ?? "–") + " frames/s";
+  $("c-fps").className = "chip " + (s.fps == null ? "" : s.fps < 2 ? "bad" : "ok");
+  $("c-conn").textContent = s.watcher_error ? "screen: error" : (s.fps ? "reading screen" : "waiting for frames");
+  $("c-conn").className = "chip " + (s.watcher_error ? "bad" : s.fps ? "ok" : "");
 }
-setInterval(() => fetch("/state").then(r => r.json()).then(render).catch(() => $("err").textContent = "Overlay server not reachable"), 250);
+function poll() {
+  api("/state").then(render).catch(() => { $("c-conn").textContent = "server not reachable"; $("c-conn").className = "chip bad"; })
+    .finally(() => setTimeout(poll, 400));
+}
+poll();
+
+// ---- settings ----
+const getPath = (o, p) => p.split(".").reduce((a, k) => a == null ? a : a[k], o);
+function setPath(o, p, v) { const ks = p.split("."); let n = o; ks.slice(0, -1).forEach(k => n = n[k] ??= {}); n[ks.at(-1)] = v; }
+
+async function loadConfig() {
+  try {
+    const { config } = await api("/api/config");
+    for (const el of $("form").elements) if (el.name) {
+      const v = getPath(config, el.name);
+      el.value = v ?? "";
+    }
+  } catch (e) { $("saved").innerHTML = `<span class="err">${e.message}</span>`; }
+}
+$("form").onsubmit = async ev => {
+  ev.preventDefault();
+  const patch = {};
+  for (const el of $("form").elements) if (el.name) {
+    let v = el.value;
+    if (el.type === "number") v = v === "" ? null : Number(v);
+    if (el.name === "capture.obs.source" && v === "") v = null;
+    if (v === null && el.name !== "capture.obs.source") continue;
+    setPath(patch, el.name, v);
+  }
+  try {
+    await api("/api/config", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+    $("saved").innerHTML = '<span class="ok-msg">Saved. Screen reading restarted.</span>';
+    $("preview").contentWindow.location.reload();
+  } catch (e) { $("saved").innerHTML = `<span class="err">${e.message}</span>`; }
+};
+$("find").onclick = async () => {
+  $("sources").innerHTML = "<tr><td>Asking OBS… (save the host and password first)</td></tr>";
+  try {
+    const { sources } = await api("/api/obs-sources");
+    $("srclist").innerHTML = sources.filter(s => s.capture).map(s => `<option value="${esc(s.name)}">`).join("");
+    $("sources").innerHTML = sources.map(s => `<tr><td>${esc(s.name)}</td><td>${esc(s.kind)}</td><td>${
+      !s.capture ? "" : s.error ? '<span class="err">' + esc(s.error) + "</span>"
+      : s.brightness < 3 ? "black picture" : `<button type="button" data-src="${esc(s.name)}">use</button>`}</td></tr>`).join("");
+    $("sources").querySelectorAll("[data-src]").forEach(b => b.onclick = () => { $("form").elements["capture.obs.source"].value = b.dataset.src; });
+  } catch (e) { $("sources").innerHTML = `<tr><td class="err">${esc(e.message)}</td></tr>`; }
+};
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+// ---- calibrate ----
+const COLORS = { killfeed: "#3ee6c1", score: "#ffc94a", loading_text: "#6aa8ff", end: "#ff5c8a" };
+const NAMES = { killfeed: "Killfeed", score: "HUD score", loading_text: "Space screen tip text", end: "Post-game text" };
+let regions = {}, current = "killfeed", drag = null, dirty = false;
+
+function buildRegionPicker() {
+  $("regions").innerHTML = Object.keys(NAMES).map(k => `<label><input type="radio" name="reg" value="${k}" ${k === current ? "checked" : ""}>
+    <span class="swatch" style="background:${COLORS[k]}"></span>${NAMES[k]}</label>`).join("");
+  $("regions").querySelectorAll("input").forEach(i => i.onchange = () => { current = i.value; draw(); });
+}
+async function snap() {
+  if (!Object.keys(regions).length) {
+    try { regions = (await api("/api/config")).regions; } catch (e) { $("reg-msg").textContent = e.message; }
+    buildRegionPicker();
+  }
+  $("frame").src = "/api/frame.jpg?t=" + Date.now();
+}
+$("frame").onload = draw;
+$("snap").onclick = snap;
+
+function draw() {
+  const img = $("frame"), c = $("canvas");
+  c.width = img.clientWidth; c.height = img.clientHeight;
+  const g = c.getContext("2d");
+  g.clearRect(0, 0, c.width, c.height);
+  for (const [k, r] of Object.entries(regions)) {
+    if (!r) continue;
+    const [x, y, w, h] = [r[0] * c.width, r[1] * c.height, r[2] * c.width, r[3] * c.height];
+    g.lineWidth = k === current ? 3 : 1.5;
+    g.strokeStyle = COLORS[k];
+    g.setLineDash(k === current ? [] : [6, 4]);
+    g.strokeRect(x, y, w, h);
+    g.fillStyle = COLORS[k];
+    g.font = "bold 12px system-ui";
+    g.fillText(NAMES[k], x + 3, y > 14 ? y - 4 : y + h + 13);
+  }
+}
+const pos = ev => { const b = $("canvas").getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (ev.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (ev.clientY - b.top) / b.height))]; };
+$("canvas").onpointerdown = ev => { drag = pos(ev); $("canvas").setPointerCapture(ev.pointerId); };
+$("canvas").onpointermove = ev => {
+  if (!drag) return;
+  const [x, y] = pos(ev);
+  regions[current] = [Math.min(x, drag[0]), Math.min(y, drag[1]), Math.abs(x - drag[0]), Math.abs(y - drag[1])];
+  draw();
+};
+$("canvas").onpointerup = () => {
+  if (drag && regions[current] && regions[current][2] > 0.005 && regions[current][3] > 0.005) {
+    dirty = true; $("save-regions").disabled = false; $("reg-msg").textContent = "";
+  }
+  drag = null;
+};
+window.addEventListener("resize", draw);
+
+$("save-regions").onclick = async () => {
+  try {
+    const r = await api("/api/regions", { method: "PUT", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(Object.entries(regions).filter(([, v]) => v))) });
+    regions = r.regions; dirty = false; $("save-regions").disabled = true;
+    $("reg-msg").innerHTML = '<span class="ok-msg">Saved.</span>'; draw();
+  } catch (e) { $("reg-msg").innerHTML = `<span class="err">${esc(e.message)}</span>`; }
+};
+$("defaults").onclick = async () => {
+  const d = (await api("/api/defaults")).regions;
+  regions = { ...d }; $("save-regions").disabled = false; draw();
+  $("reg-msg").textContent = "Default regions loaded: save to use them.";
+};
+$("test").onclick = async () => {
+  $("inspect").textContent = "Reading…";
+  try {
+    const r = await api("/api/inspect");
+    if (r.error) { $("inspect").textContent = r.error; return; }
+    const kf = r.killfeed.map(l => (l.kill ? "KILL  " : "      ") + l.text).join("\n") || "(nothing read)";
+    $("inspect").innerHTML = `<b>Killfeed</b> (${r.timing_ms.killfeed} ms; KILL = counted as your kill)\n${
+      esc(kf).replace(/^KILL/gm, '<span class="kill">KILL</span>')}\n\n<b>HUD score</b> (${r.timing_ms.score} ms): ${r.score ?? "not read"}\n` +
+      `<b>Space screen</b>: ${r.space_screen}   (blue−red ${r.colour.blue_minus_red}, blue ${r.colour.blue_fraction}, brightness ${r.colour.brightness})\n` +
+      `<b>Post-game screen</b>: ${r.end_screen}\n\nRegions in use are the saved ones${dirty ? " (save your changes first)" : ""}.`;
+  } catch (e) { $("inspect").textContent = e.message; }
+};
 </script>
 </body>
 </html>

@@ -1,0 +1,13 @@
+.git
+.venv
+venv
+**/__pycache__
+.pytest_cache
+models
+data
+calibration
+templates/*.png
+config.json
+docs
+tests
+*.mp4
