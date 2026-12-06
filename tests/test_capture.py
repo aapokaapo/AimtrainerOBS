@@ -9,7 +9,9 @@ import numpy as np
 import pytest
 from websockets.sync.server import serve
 
-from aimtrainer_overlay.capture import ObsError, ObsGrabber, make_grabber, obs_auth
+from aimtrainer_overlay.capture import (
+    ObsError, ObsGrabber, list_obs_sources, make_grabber, obs_auth,
+)
 
 PASSWORD = "hunter2"
 SALT = "c2FsdA=="
@@ -51,6 +53,16 @@ class FakeObs:
             if rtype == "GetCurrentProgramScene":
                 resp = {"requestType": rtype, "requestId": rid, "requestStatus": ok,
                         "responseData": {"currentProgramSceneName": "Scene"}}
+            elif rtype == "GetInputList":
+                resp = {"requestType": rtype, "requestId": rid, "requestStatus": ok, "responseData": {
+                    "inputs": [
+                        {"inputName": "Game", "inputKind": "pipewire-screen-capture-source"},
+                        {"inputName": "Mic/Aux", "inputKind": "pulse_input_capture"},
+                        {"inputName": "Overlay", "inputKind": "browser_source"},
+                    ]}}
+            elif rtype == "GetSourceActive":
+                resp = {"requestType": rtype, "requestId": rid, "requestStatus": ok,
+                        "responseData": {"videoActive": True, "videoShowing": True}}
             elif rtype == "GetSourceScreenshot":
                 if msg["requestData"]["sourceName"] not in ("Game", "Scene"):
                     resp = {"requestType": rtype, "requestId": rid, "requestStatus": {
@@ -131,3 +143,12 @@ def test_auto_backend(monkeypatch):
     assert isinstance(make_grabber({"backend": "auto", "obs": {"source": "Game"}}), ObsGrabber)
     with pytest.raises(ValueError):
         make_grabber({"backend": "nope"})
+
+
+def test_list_obs_sources(obs):
+    g = ObsGrabber(port=obs.port, password=PASSWORD, source="-")
+    sources = {s["name"]: s for s in list_obs_sources(g)}
+    assert sources["Game"]["capture"] and sources["Game"]["brightness"] > 3
+    assert sources["Game"]["error"] is None
+    assert not sources["Overlay"]["capture"]
+    assert not sources["Mic/Aux"]["capture"]  # audio, although its kind says "capture"

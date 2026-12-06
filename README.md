@@ -74,6 +74,12 @@ Wayland-istunnossa (`"backend": "auto"`).
 ```
 
 `source` on sen OBS-lähteen nimi, jossa peli näkyy, täsmälleen kuten se on OBS:n *Sources*-listassa.
+Seuraava komento listaa OBS:n lähteet ja hakee jokaisesta kaappauslähteestä testikuvan:
+
+```bash
+python -m aimtrainer_overlay obs-sources
+```
+
 Käytä kaappauslähdettä, älä sceneä: muuten overlay lukisi myös itsensä.
 Kuvaa haetaan vain OBS:n ollessa käynnissä. Jos OBS suljetaan, overlay yhdistää uudelleen automaattisesti.
 

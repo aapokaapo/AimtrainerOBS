@@ -169,6 +169,38 @@ class ObsGrabber:
         return frame
 
 
+def list_obs_sources(grabber: ObsGrabber) -> list[dict[str, Any]]:
+    """All OBS inputs, with a test screenshot of each capture source.
+
+    Returns ``{"name", "kind", "capture", "brightness", "error"}``
+    dicts; ``capture`` is True for screen/window/game capture inputs.
+    """
+    if grabber._ws is None:
+        grabber._connect()
+    inputs = grabber.request("GetInputList").get("inputs", [])
+    out = []
+    for item in inputs:
+        name = item.get("inputName", "")
+        kind = item.get("inputKind") or item.get("unversionedInputKind") or ""
+        audio = "audio" in kind or kind.startswith(("pulse_", "alsa_", "jack_", "wasapi_", "coreaudio_"))
+        info: dict[str, Any] = {
+            "name": name, "kind": kind, "brightness": None, "error": None,
+            "capture": not audio and ("capture" in kind or kind in ("xcomposite_input", "xshm_input")),
+        }
+        if info["capture"]:
+            try:
+                data = grabber.request("GetSourceScreenshot", {
+                    "sourceName": name, "imageFormat": "jpg", "imageWidth": 320})
+                b64 = data["imageData"].split(",", 1)[-1]
+                img = cv2.imdecode(np.frombuffer(base64.b64decode(b64), np.uint8), cv2.IMREAD_COLOR)
+                if img is not None:
+                    info["brightness"] = float(img.mean())
+            except ObsError as exc:
+                info["error"] = str(exc)
+        out.append(info)
+    return out
+
+
 def is_wayland() -> bool:
     return os.environ.get("XDG_SESSION_TYPE", "").lower() == "wayland" or bool(
         os.environ.get("WAYLAND_DISPLAY"))
