@@ -4,3 +4,4 @@ numpy>=1.24
 opencv-python>=4.8
 pytesseract>=0.3.10
 pytest>=7.0
+websockets>=12

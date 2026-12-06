@@ -229,20 +229,3 @@ class TemplateProbe(Probe):
 
     def check(self, frame: np.ndarray) -> bool:
         return self.score(frame) >= self.threshold
-
-
-class ScreenGrabber:
-    """Grabs a monitor with mss and returns BGR frames."""
-
-    def __init__(self, monitor: int = 1) -> None:
-        import mss  # imported lazily so tests do not need a display
-
-        self._sct = mss.mss()
-        monitors = self._sct.monitors
-        if monitor >= len(monitors):
-            raise ValueError(f"Monitor {monitor} not found (have {len(monitors) - 1}).")
-        self.monitor = monitors[monitor]
-
-    def grab(self) -> np.ndarray:
-        shot = np.asarray(self._sct.grab(self.monitor))
-        return cv2.cvtColor(shot, cv2.COLOR_BGRA2BGR)

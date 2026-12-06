@@ -23,8 +23,24 @@ DEFAULT_CONFIG: dict[str, Any] = {
     # Local web server that OBS loads the overlay from.
     "server": {"host": "127.0.0.1", "port": 8765},
     "capture": {
-        # mss monitor index: 1 = primary monitor.
+        # Where frames come from: "screen" (X11 / Windows), "obs" (read the
+        # game source from OBS; needed on Wayland) or "auto" (obs on
+        # Wayland, otherwise screen).
+        "backend": "auto",
+        # Monitor for the "screen" backend: 1 = primary monitor.
         "monitor": 1,
+        # "obs" backend: OBS -> Tools -> WebSocket Server Settings.
+        "obs": {
+            "host": "127.0.0.1",
+            "port": 4455,
+            "password": "",
+            # Name of the OBS source that shows the game (e.g. your PipeWire
+            # "Screen Capture" or "Window Capture" source). null = the
+            # current scene, which also contains the overlay itself.
+            "source": None,
+            # "png" is lossless; "jpg" is lighter for OBS to encode.
+            "image_format": "png",
+        },
         "fps": 6,
         # Path to tesseract.exe if it is not on PATH (Windows).
         "tesseract_cmd": None,

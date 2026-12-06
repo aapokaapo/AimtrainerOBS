@@ -14,6 +14,7 @@ from urllib.parse import quote
 import aiohttp
 from aiohttp import web
 
+from .capture import ObsError, make_grabber
 from .killfeed import KillClassifier, KillfeedTracker
 from .run import GameStateMachine, Reference, Run, Signals
 
@@ -152,7 +153,7 @@ class ScreenWatcher(threading.Thread):
             start = vision.Probe.from_config(det.get("start"), base_dir)
             loading = vision.Probe.from_config(det.get("loading"), base_dir)
             end = vision.Probe.from_config(det.get("end"), base_dir)
-            grabber = vision.ScreenGrabber(int(cap["monitor"]))
+            grabber = make_grabber(cap)
         except Exception as exc:  # show the problem on the control page
             logger.exception("Screen watcher could not start")
             self.overlay.watcher_error = str(exc)
@@ -176,9 +177,9 @@ class ScreenWatcher(threading.Thread):
                 # desktop does not allow it (e.g. a Wayland session).
                 black_frames = black_frames + 1 if int(frame.max()) < 8 else 0
                 if black_frames == 30:
-                    msg = ("Screen capture returns only black frames. On Linux this usually "
-                           "means a Wayland session: log in with an X11 session (e.g. "
-                           "'GNOME on Xorg') or run the game in a window on an X11 desktop.")
+                    msg = ("Capture returns only black frames. On Wayland use "
+                           "capture.backend = \"obs\" (frames from OBS); with OBS check that "
+                           "capture.obs.source is the source that shows the game.")
                     logger.error(msg)
                     self.overlay.watcher_error = msg
                 lines = vision.killfeed_lines(frame, kf)
@@ -216,9 +217,12 @@ class ScreenWatcher(threading.Thread):
                 if self.debug and (lines or new_kills):
                     logger.debug("killfeed=%s new_kills=%s", [l.text for l in lines], new_kills)
             except Exception as exc:
-                # Log the full traceback once per distinct error, not every frame.
+                # Log each distinct error once, not every frame.
                 if str(exc) != last_error:
-                    logger.exception("Frame processing failed (repeats are not logged)")
+                    if isinstance(exc, ObsError):
+                        logger.error("%s (retrying every second)", exc)
+                    else:
+                        logger.exception("Frame processing failed (repeats are not logged)")
                     last_error = str(exc)
                 self.overlay.watcher_error = str(exc)
                 time.sleep(1.0)

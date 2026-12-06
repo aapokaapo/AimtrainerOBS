@@ -26,13 +26,17 @@ STEPS = {
 }
 
 
-def _grab(monitor: int, delay: float) -> np.ndarray:
-    from .vision import ScreenGrabber
+def _grab(cap: dict, delay: float) -> np.ndarray:
+    from .capture import make_grabber
 
+    grabber = make_grabber(cap)
     for i in range(int(delay), 0, -1):
         print(f"Taking a screenshot in {i}… switch to the game now.")
         time.sleep(1)
-    return ScreenGrabber(monitor).grab()
+    try:
+        return grabber.grab()
+    finally:
+        grabber.close()
 
 
 def _select(frame: np.ndarray, title: str) -> Optional[list[float]]:
@@ -51,7 +55,7 @@ def _select(frame: np.ndarray, title: str) -> Optional[list[float]]:
 
 
 def calibrate(cfg: dict[str, Any], config_path: Path, image: Optional[str],
-              monitor: int, delay: float, only: Optional[list[str]]) -> None:
+              delay: float, only: Optional[list[str]]) -> None:
     from . import vision
 
     if image:
@@ -59,7 +63,7 @@ def calibrate(cfg: dict[str, Any], config_path: Path, image: Optional[str],
         if frame is None:
             raise SystemExit(f"Could not read {image}")
     else:
-        frame = _grab(monitor, delay)
+        frame = _grab(cfg["capture"], delay)
     base_dir = config_path.resolve().parent
     shots = base_dir / "calibration"
     shots.mkdir(exist_ok=True)

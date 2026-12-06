@@ -49,8 +49,7 @@ def main() -> None:
     if args.command == "calibrate":
         from .calibrate import calibrate
 
-        calibrate(cfg, Path(args.config), args.image, int(cfg["capture"]["monitor"]),
-                  args.delay, args.only)
+        calibrate(cfg, Path(args.config), args.image, args.delay, args.only)
     elif args.command == "test":
         _test_image(cfg, Path(args.config), args.image)
     else:

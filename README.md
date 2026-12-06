@@ -53,8 +53,29 @@ sudo apt install tesseract-ocr
 Tarkista asennus komennolla `tesseract --version`. Asenna Python-riippuvuudet kuten yllä
 (`source .venv/bin/activate`).
 
-**Wayland:** ruudunkaappaus (`mss`) toimii vain X11:ssä. Wayland-istunnossa se palauttaa mustaa kuvaa,
-jolloin ohjauspaneeli näyttää siitä varoituksen. Kirjaudu tällöin X11-istuntoon (esim. *GNOME on Xorg*).
+### Wayland (PipeWire): kuva OBS:ltä
+
+Waylandissa tavallinen ohjelma ei voi lukea ruutua. OBS kaappaa pelin jo PipeWiren kautta, joten
+overlay hakee kuvan suoraan OBS:ltä sen WebSocket-palvelimen avulla (OBS 28+). Tämä on oletus
+Wayland-istunnossa (`"backend": "auto"`).
+
+1. OBS: **Tools → WebSocket Server Settings → Enable WebSocket server**. Kopioi salasana kohdasta
+   *Show Connect Info*.
+2. `config.json`:
+
+```json
+"capture": {
+  "backend": "obs",
+  "obs": {
+    "password": "salasana-OBS:stä",
+    "source": "Screen Capture (PipeWire)"
+  }
+}
+```
+
+`source` on sen OBS-lähteen nimi, jossa peli näkyy, täsmälleen kuten se on OBS:n *Sources*-listassa.
+Käytä kaappauslähdettä, älä sceneä: muuten overlay lukisi myös itsensä.
+Kuvaa haetaan vain OBS:n ollessa käynnissä. Jos OBS suljetaan, overlay yhdistää uudelleen automaattisesti.
 
 ## Käynnistys
 
@@ -67,7 +88,7 @@ python -m aimtrainer_overlay
 - **Ohjauspaneeli:** `http://127.0.0.1:8765/control`. Sen voi lisätä OBS:ään custom dockiksi (*Docks → Custom Browser Docks*).
   Paneelissa on Start/Stop/Reset- ja ±1 kill -napit sekä OCR:n lukema killfeed, joten tunnistusta on helppo tarkistaa.
 
-Halo Infinite kannattaa ajaa **Borderless/Windowed**-tilassa, jotta ruudunkaappaus näkee pelin.
+Kuva luetaan näytöltä (X11/Windows) tai Waylandissa OBS:ltä (ks. yllä).
 
 ## Kalibrointi
 
