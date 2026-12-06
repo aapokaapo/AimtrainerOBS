@@ -9,9 +9,9 @@ Overlay lukee pelikuvaa ruudulta ja tekee seuraavat asiat:
 - näyttää isolla **nykyisen tapot/min-tahdin**. Väri kertoo, oletko **nopeampi vai hitaampi kuin PB ja WR**:
   - **kultainen**: nopeampi kuin WR (#1)
   - **vihreä**: nopeampi kuin PB
-  - **punainen**: hitaampi kuin PB
+  - **valkoinen**: hitaampi kuin PB
 
-  PB- ja WR-laatat näyttävät eron tapot/min-lukuna (▲ vihreä = nopeampi, ▼ punainen = hitaampi).
+  PB- ja WR-laatat näyttävät eron tapot/min-lukuna: ▲ vihreä (PB) tai kultainen (WR) = nopeampi, ▼ valkoinen = hitaampi.
 - näyttää **yhdessä edistymispalkissa** nykyisen runin sekä sen, missä **PB** ja **WR** olivat samalla ajanhetkellä. PB ja #1 haetaan [leaderboard-sivun](https://aimtrainer.aapokaapostats.site) API:sta.
 
 ![overlay](docs/overlay.png)

@@ -9,7 +9,8 @@
     --pb: #ffc94a;
     --wr: #ff5c8a;
     --faster: #4dff8f;
-    --slower: #ff5c5c;
+    --slower: #ff5c5c;  /* only for the "server not reachable" note */
+    --neutral: #f4f6fb;
     --record: #ffd24a;
     --text: #f4f6fb;
     --muted: #a9b0c2;
@@ -40,7 +41,7 @@
   /* Pace colour: the big number, the bar fill and the panel edge. */
   .panel.wr-pace   { --pace: var(--record); border-color: rgba(255, 210, 74, 0.55); }
   .panel.pb-pace   { --pace: var(--faster); border-color: rgba(77, 255, 143, 0.40); }
-  .panel.slow-pace { --pace: var(--slower); border-color: rgba(255, 92, 92, 0.35); }
+  .panel.slow-pace { --pace: var(--neutral); border-color: rgba(255, 255, 255, 0.18); }
 
   .top { display: flex; align-items: center; gap: 18px; }
   .kpm { display: flex; flex-direction: column; min-width: 150px; }
@@ -59,8 +60,11 @@
   .chip .ref { font-size: 11px; color: var(--muted); }
   .chip.faster { background: rgba(77, 255, 143, 0.16); border-color: var(--faster); }
   .chip.faster .diff, .chip.faster .who { color: var(--faster); }
-  .chip.slower { background: rgba(255, 92, 92, 0.16); border-color: var(--slower); }
-  .chip.slower .diff, .chip.slower .who { color: var(--slower); }
+  /* Ahead of the WR: gold. Behind: neutral white. */
+  .chip.wr.faster { background: rgba(255, 210, 74, 0.16); border-color: var(--record); }
+  .chip.wr.faster .diff, .chip.wr.faster .who { color: var(--record); }
+  .chip.slower { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.28); }
+  .chip.slower .diff, .chip.slower .who { color: var(--neutral); }
   .chip.hidden { display: none; }
 
   .side { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
@@ -108,7 +112,7 @@
     </div>
     <div class="chips">
       <div class="chip hidden" id="c-pb"><span class="who">PB</span><span class="diff" id="c-pb-diff">–</span><span class="ref" id="c-pb-ref"></span></div>
-      <div class="chip hidden" id="c-wr"><span class="who">WR</span><span class="diff" id="c-wr-diff">–</span><span class="ref" id="c-wr-ref"></span></div>
+      <div class="chip wr hidden" id="c-wr"><span class="who">WR</span><span class="diff" id="c-wr-diff">–</span><span class="ref" id="c-wr-ref"></span></div>
     </div>
     <div class="side">
       <span class="status" id="status">Waiting</span>
@@ -154,7 +158,7 @@ function fmt(sec) {
 }
 
 // A chip compares the run's kills/min with a reference run's: green when
-// faster, red when slower.
+// faster (gold for the WR), neutral white when slower.
 function chip(id, ref, kpm, active) {
   const el = $(id);
   if (!ref) { el.classList.add("hidden"); return null; }
