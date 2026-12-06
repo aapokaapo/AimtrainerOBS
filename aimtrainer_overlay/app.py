@@ -192,6 +192,13 @@ def check_tesseract(cfg: dict[str, Any]) -> Optional[str]:
     return vision.tesseract_problem()
 
 
+def _interrupted(exc: Exception) -> bool:
+    """True when tesseract was killed by Ctrl+C (SIGINT) rather than failing."""
+    import pytesseract
+
+    return isinstance(exc, pytesseract.TesseractError) and exc.status in (-2, 130)
+
+
 class ScreenWatcher(threading.Thread):
     def __init__(self, overlay: Overlay, debug: bool = False) -> None:
         super().__init__(name="screen-watcher", daemon=True)
@@ -244,6 +251,8 @@ class ScreenWatcher(threading.Thread):
                 if self.debug and (lines or new_kills):
                     logger.debug("killfeed=%s new_kills=%s", [l.text for l in lines], new_kills)
             except Exception as exc:
+                if self._stop_event.is_set() or _interrupted(exc):
+                    break  # Ctrl+C also stops the running tesseract process
                 # Log each distinct error once, not every frame.
                 if str(exc) != last_error:
                     if isinstance(exc, ObsError):
@@ -430,11 +439,20 @@ def build_app(overlay: Overlay) -> web.Application:
     app.router.add_get("/state", state)
     app.router.add_get("/ws", ws_handler)
     app.router.add_post("/control/{action}", control)
+    async def close_sockets(_: web.Application) -> None:
+        # Close open overlay connections first so Ctrl+C shuts down cleanly.
+        for ws in list(sockets):
+            await ws.close(code=aiohttp.WSCloseCode.GOING_AWAY, message=b"server shutdown")
+
     app.cleanup_ctx.append(broadcaster)
+    app.on_shutdown.append(close_sockets)
     return app
 
 
 def serve(cfg: dict[str, Any], debug: bool = False, watch: bool = True) -> None:
+    if not debug:
+        # One line per overlay / control panel request is just noise.
+        logging.getLogger("aiohttp.access").setLevel(logging.WARNING)
     overlay = Overlay(cfg)
     watcher = ScreenWatcher(overlay, debug=debug) if watch else None
     if watcher:
@@ -443,7 +461,10 @@ def serve(cfg: dict[str, Any], debug: bool = False, watch: bool = True) -> None:
     print(f"Overlay:        http://{host}:{port}/")
     print(f"Control panel:  http://{host}:{port}/control")
     try:
-        web.run_app(build_app(overlay), host=host, port=port, print=None)
+        web.run_app(build_app(overlay), host=host, port=port, print=None,
+                    shutdown_timeout=2)
+    except KeyboardInterrupt:
+        pass
     finally:
         if watcher:
             watcher.stop()
