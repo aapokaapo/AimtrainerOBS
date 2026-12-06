@@ -113,6 +113,7 @@ class Overlay:
         self.last_lines: list[str] = []
         self.last_score_raw: Optional[int] = None
         self.fps: Optional[float] = None  # frames actually processed per second
+        self.ocr_name: Optional[str] = None
 
     def snapshot(self) -> dict[str, Any]:
         with self.lock:
@@ -122,6 +123,7 @@ class Overlay:
             data["score_raw"] = self.last_score_raw
             data["score_locked"] = self.run.score_locked
             data["fps"] = None if self.fps is None else round(self.fps, 1)
+            data["ocr"] = self.ocr_name
             data["killfeed"] = list(self.last_lines)
         data["api_error"] = self.api_error
         data["watcher_error"] = self.watcher_error
@@ -198,20 +200,36 @@ class FrameProcessor:
         return lines, new_kills
 
 
-def check_tesseract(cfg: dict[str, Any]) -> Optional[str]:
-    import pytesseract
-
-    from . import vision
+def setup_ocr(cfg: dict[str, Any]) -> Optional[str]:
+    """Choose the OCR engine from the config; returns a problem, if any."""
+    from . import ocr, vision
 
     if cfg["capture"].get("tesseract_cmd"):
+        import pytesseract
+
         pytesseract.pytesseract.tesseract_cmd = cfg["capture"]["tesseract_cmd"]
-    return vision.tesseract_problem()
+    base_dir = Path(cfg.get("_path", "config.json")).resolve().parent
+    try:
+        engine = ocr.engine_from_config(cfg, base_dir)
+    except Exception as exc:
+        return f"OCR engine could not start: {exc}"
+    ocr.set_engine(engine)
+    if isinstance(engine, ocr.TesseractEngine):
+        return vision.tesseract_problem()
+    return None
+
+
+def describe_engine(engine) -> str:
+    runtime = getattr(engine, "runtime", None)
+    return engine.name + (f" ({runtime})" if runtime else "")
 
 
 def _interrupted(exc: Exception) -> bool:
     """True when tesseract was killed by Ctrl+C (SIGINT) rather than failing."""
-    import pytesseract
-
+    try:
+        import pytesseract
+    except ImportError:
+        return False
     return isinstance(exc, pytesseract.TesseractError) and exc.status in (-2, 130)
 
 
@@ -229,11 +247,14 @@ class ScreenWatcher(threading.Thread):
         cfg = self.overlay.cfg
         base_dir = Path(cfg.get("_path", "config.json")).resolve().parent
         cap = cfg["capture"]
-        problem = check_tesseract(cfg)
+        problem = setup_ocr(cfg)
         if problem:
             logger.error("Screen reading not started: %s", problem.splitlines()[0])
             self.overlay.watcher_error = problem.splitlines()[0] + " See the terminal for install help."
             return
+        from .ocr import get_engine
+
+        self.overlay.ocr_name = describe_engine(get_engine())
         try:
             processor = FrameProcessor(self.overlay, base_dir)
             grabber = make_grabber(cap)
@@ -298,9 +319,12 @@ def replay(cfg: dict[str, Any], video: str, fps: float = 6.0, start: float = 0.0
     """
     import cv2
 
-    problem = check_tesseract(cfg)
+    problem = setup_ocr(cfg)
     if problem:
         raise SystemExit(problem)
+    from .ocr import get_engine
+
+    print(f"OCR: {describe_engine(get_engine())}")
     overlay = Overlay(cfg)
     base_dir = Path(cfg.get("_path", "config.json")).resolve().parent
     processor = FrameProcessor(overlay, base_dir)

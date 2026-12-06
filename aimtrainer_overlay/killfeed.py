@@ -51,8 +51,14 @@ def _is_announcement(words: Sequence[str]) -> bool:
     if not words:
         return False
     first = words[0]
-    return any(first == w or (len(w) >= 5 and similarity(first, w) >= 0.7)
-               for w in NOT_A_VICTIM)
+    for w in NOT_A_VICTIM:
+        if first == w:
+            return True
+        # Allow a stray letter or two in front ("oearnedan..." when the
+        # spaces were not read).
+        if len(w) >= 5 and any(similarity(first[k:k + len(w)], w) >= 0.7 for k in range(3)):
+            return True
+    return False
 
 
 class KillClassifier:
@@ -91,6 +97,14 @@ class KillClassifier:
                     # a victim name is longer than that.
                     if len(victim) >= 3:
                         return True
+        # Some OCR engines drop the spaces: "AapoKaapo0343PardonMy".
+        for start in starts:
+            joined = "".join(words[start:])
+            n = len(self.gamertag)
+            for cut in (n - 1, n, n + 1):
+                head, rest = joined[:cut], joined[cut:]
+                if similarity(head, self.gamertag) >= self.name_similarity and len(rest) >= 4:
+                    return not _is_announcement([rest])
         return False
 
 

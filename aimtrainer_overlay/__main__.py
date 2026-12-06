@@ -48,15 +48,12 @@ def main() -> None:
         _obs_sources(cfg)
         return
 
-    if not (args.command == "run" and args.no_watch):
-        from .vision import tesseract_problem
+    if args.command in ("calibrate", "test"):
+        from .app import setup_ocr
 
-        problem = tesseract_problem()
+        problem = setup_ocr(cfg)
         if problem:
-            if args.command in ("calibrate", "test", "replay"):
-                raise SystemExit(problem)
-            print("\n" + problem + "\n\nStarting without screen reading; the overlay and "
-                  "control panel still work.\n")
+            raise SystemExit(problem)
 
     if args.command == "calibrate":
         from .calibrate import calibrate

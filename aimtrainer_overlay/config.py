@@ -45,6 +45,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # Path to tesseract.exe if it is not on PATH (Windows).
         "tesseract_cmd": None,
     },
+    # Text recognition. "auto": PaddleOCR if its models are installed
+    # (python tools/fetch_models.py), otherwise Tesseract. "paddle" runs on
+    # the Rockchip NPU when .rknn models and the NPU are available
+    # ("runtime": "auto" / "npu" / "cpu").
+    "ocr": {"engine": "auto", "runtime": "auto", "model_dir": None, "threads": 0},
     "killfeed": {
         # Halo Infinite killfeed: left side, newest line at ~61 % of the
         # screen height, growing upwards.

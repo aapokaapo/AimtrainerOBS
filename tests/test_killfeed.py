@@ -174,3 +174,14 @@ def test_medal_lines_are_not_kills():
     assert not clf.is_player_kill("AapoKaapo achieved a KILLTACULAR")
     assert not clf.is_player_kill("AapoKaapo eamed a Double Kill")  # OCR typo
     assert clf.is_player_kill("AapoKaapo 343 BF Scrub")
+
+
+def test_lines_without_spaces():
+    """PaddleOCR often drops the spaces between the name and the victim."""
+    clf = KillClassifier("AapoKaapo")
+    assert clf.is_player_kill("AapoKaapo0343PardonMy")
+    assert clf.is_player_kill("I AapoKaapoC ★ 3433BrewDog")
+    assert not clf.is_player_kill("AapoKaapoearnedanOVERKILL")
+    assert not clf.is_player_kill("lAapoKaapcoearnedanOVERKILL")
+    assert not clf.is_player_kill("343 PardonMlyAapokaapo")
+    assert not clf.is_player_kill("AapoKaapo0")

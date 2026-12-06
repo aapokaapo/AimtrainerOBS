@@ -12,6 +12,7 @@ import numpy as np
 import pytesseract
 
 from .killfeed import OcrLine, normalize, similarity
+from .ocr import get_engine
 
 logger = logging.getLogger(__name__)
 
@@ -57,7 +58,7 @@ def text_mask(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> np.n
     return mask
 
 
-def ocr_lines(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> list[OcrLine]:
+def tesseract_lines(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> list[OcrLine]:
     """OCR a block of text and return its lines with their vertical position."""
     mask = text_mask(img, threshold, scale)
     data = pytesseract.image_to_data(
@@ -87,6 +88,21 @@ def ocr_lines(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> list
     return sorted(out, key=lambda l: l.y)
 
 
+# The functions below use the configured OCR engine (see ocr.py).
+
+def ocr_lines(img: np.ndarray, threshold: int = 170) -> list[OcrLine]:
+    """Lines of text in *img*, top to bottom, with their position."""
+    return get_engine().lines(img, threshold)
+
+
+def ocr_text(img: np.ndarray, threshold: int = 170) -> str:
+    return get_engine().text(img, threshold)
+
+
+def ocr_number(img: np.ndarray, threshold: int = 170) -> Optional[int]:
+    return get_engine().number(img, threshold)
+
+
 def killfeed_lines(frame: np.ndarray, kf: dict) -> list[OcrLine]:
     """OCR the killfeed region.
 
@@ -100,12 +116,12 @@ def killfeed_lines(frame: np.ndarray, kf: dict) -> list[OcrLine]:
     return [l for l in lines if l.left <= max_left]
 
 
-def ocr_text(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> str:
+def tesseract_text(img: np.ndarray, threshold: int = 170, scale: float = 2.0) -> str:
     mask = text_mask(img, threshold, scale)
     return pytesseract.image_to_string(mask, config="--psm 6")
 
 
-def ocr_number(img: np.ndarray, threshold: int = 170) -> Optional[int]:
+def tesseract_number(img: np.ndarray, threshold: int = 170) -> Optional[int]:
     mask = text_mask(img, threshold, 3.0)
     # White border so digits touching the crop edge are still read.
     mask = cv2.copyMakeBorder(mask, 10, 10, 10, 10, cv2.BORDER_CONSTANT, value=255)
